@@ -1,0 +1,26 @@
+FROM php:8.2-fpm-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    nginx \
+    supervisor \
+    ffmpeg \
+    libfreetype6-dev \
+    libjpeg62-turbo-dev \
+    libpng-dev \
+    libwebp-dev \
+    libzip-dev \
+    libicu-dev \
+    libonig-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+    && docker-php-ext-install -j"$(nproc)" mysqli pdo_mysql gd zip intl mbstring opcache \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY deploy/nginx-web.conf /etc/nginx/sites-available/default
+WORKDIR /var/www/html
+COPY . /var/www/html
+
+RUN chown -R www-data:www-data /var/www/html/cache /var/www/html/view/img/brand \
+    && printf "[supervisord]\nnodaemon=true\n\n[program:php-fpm]\ncommand=/usr/local/sbin/php-fpm -F\nautorestart=true\n\n[program:nginx]\ncommand=/usr/sbin/nginx -g 'daemon off;'\nautorestart=true\n" > /etc/supervisor/conf.d/avideo.conf
+
+EXPOSE 80
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/supervisord.conf"]

@@ -1,0 +1,305 @@
+/* Plugin parameters form: the "Edit parameters" modal of the plugin manager (view/managerPlugins_body.php),
+   built by jsonToForm() in view/js/form2JSON.js. Colors come from Bootstrap classes (label-*, text-*) or from
+   the custom properties below, so every theme in view/css/custom/ (light and dark) keeps its own palette. */
+:root {
+    --plugin-param-advanced-color: #5bc0de;
+    --plugin-param-experimental-color: #f0ad4e;
+    --plugin-param-deprecated-color: #d9534f;
+    --plugin-param-changed-color: #337ab7;
+    --plugin-param-separator-color: rgba(128, 128, 128, 0.25);
+    --plugin-param-hover-color: rgba(128, 128, 128, 0.06);
+}
+
+/* A modal whose header, toolbar and footer stay on screen while only the body scrolls. */
+.modal-scrollable-body .modal-content {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 20px);
+}
+
+.modal-scrollable-body .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.modal-scrollable-body .modal-header,
+.modal-scrollable-body .modal-footer,
+.modal-scrollable-body .modal-toolbar {
+    flex: 0 0 auto;
+}
+
+@media (min-width: 768px) {
+    .modal-scrollable-body .modal-content {
+        max-height: calc(100vh - 60px);
+    }
+}
+
+.modal-toolbar {
+    padding: 10px 15px 0;
+    border-bottom: 1px solid var(--plugin-param-separator-color);
+}
+
+.modal-toolbar .nav-tabs {
+    margin-top: 10px;
+    border-bottom: 0;
+}
+
+.plugin-params-title small {
+    margin-left: 5px;
+}
+
+.plugin-params-search {
+    margin-bottom: 8px;
+}
+
+.plugin-params-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.plugin-params-filters .btn {
+    border-left-width: 4px;
+}
+
+.plugin-params-filters .btn.active {
+    box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.2);
+}
+
+.plugin-params-filters .btn .plugin-param-filter-state {
+    margin-right: 3px;
+}
+
+.plugin-params-filters .btn[data-category="advanced"] {
+    border-left-color: var(--plugin-param-advanced-color);
+}
+
+.plugin-params-filters .btn[data-category="experimental"] {
+    border-left-color: var(--plugin-param-experimental-color);
+}
+
+.plugin-params-filters .btn[data-category="deprecated"] {
+    border-left-color: var(--plugin-param-deprecated-color);
+}
+
+.plugin-params-count {
+    margin-left: auto;
+}
+
+/* One setting: name, key, badges and description on the left; the control on the right (below it on small
+   screens, and for multi-line values). */
+.plugin-param {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 24px;
+    padding: 12px 12px 12px 14px;
+    border-bottom: 1px solid var(--plugin-param-separator-color);
+    border-left: 4px solid transparent;
+    transition: background-color 0.2s ease-in-out;
+}
+
+.plugin-param:hover {
+    background-color: var(--plugin-param-hover-color);
+}
+
+.plugin-param-info {
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+.plugin-param-control {
+    flex: 0 1 45%;
+    min-width: 220px;
+}
+
+.plugin-param-wide .plugin-param-control,
+.plugin-param-wide .plugin-param-info {
+    flex-basis: 100%;
+}
+
+/* Boolean settings: the switch stays at the right of the name, also on small screens */
+.plugin-param-boolean .plugin-param-info {
+    flex-basis: 0;
+}
+
+.plugin-param-boolean .plugin-param-control {
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.plugin-param:last-child {
+    border-bottom: 0;
+}
+
+.plugin-param.is_advanced {
+    border-left-color: var(--plugin-param-advanced-color);
+}
+
+.plugin-param.is_experimental {
+    border-left-color: var(--plugin-param-experimental-color);
+}
+
+.plugin-param.is_deprecated {
+    border-left-color: var(--plugin-param-deprecated-color);
+}
+
+.plugin-param.is_deprecated .plugin-param-label,
+.plugin-param.is_deprecated .plugin-param-help {
+    opacity: 0.75;
+}
+
+.plugin-param-head-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.plugin-param-label {
+    margin: 0;
+    word-break: break-word;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+/* The key as written in the Code tab: quiet, so the readable name stands out */
+.plugin-param-key {
+    padding: 1px 5px;
+    font-size: 75%;
+    color: inherit;
+    background-color: var(--plugin-param-separator-color);
+    opacity: 0.75;
+    word-break: break-all;
+}
+
+.plugin-param-help {
+    margin: 4px 0 0;
+    font-size: 90%;
+    word-break: break-word;
+}
+
+.plugin-param-control .help-block {
+    margin-bottom: 0;
+}
+
+.plugin-param-help:empty {
+    display: none;
+}
+
+.plugin-param-changed-badge {
+    display: none;
+}
+
+.plugin-param.plugin-param-is-changed {
+    box-shadow: inset 3px 0 0 var(--plugin-param-changed-color);
+}
+
+.plugin-param.plugin-param-is-changed .plugin-param-changed-badge {
+    display: inline-block;
+}
+
+/* The switch label is 0px tall and draws the track/knob around its top edge; this padding puts that edge on the
+   middle of the first line of the setting name. */
+.plugin-param-boolean .material-switch {
+    width: 48px;
+    height: 22px;
+    padding: 10px 0 0 4px;
+    line-height: 0;
+}
+
+/* Keep the native checkbox in the Tab order; sr-only hides it without display:none. */
+.plugin-param-boolean .material-switch > input[type="checkbox"] {
+    display: block;
+}
+
+.plugin-param-boolean .material-switch > input[type="checkbox"]:focus + label::before {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+}
+
+.plugin-param textarea.form-control {
+    resize: vertical;
+}
+
+.plugin-param-readonly pre {
+    max-height: 200px;
+    overflow: auto;
+    margin: 0;
+}
+
+.plugin-param-html {
+    padding: 0 10px;
+}
+
+.plugin-params-intro {
+    margin-bottom: 10px;
+}
+
+/* The plugin's own description (with its help links), above the settings */
+.plugin-params-about {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 14px;
+    border: 1px solid var(--plugin-param-separator-color);
+    border-radius: 4px;
+}
+
+.plugin-params-about-icon {
+    margin-top: 3px;
+    opacity: 0.6;
+}
+
+.plugin-params-about-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    word-break: break-word;
+}
+
+.plugin-params-meta {
+    margin-top: 6px;
+}
+
+.plugin-params-meta .label {
+    font-weight: normal;
+}
+
+.plugin-params-empty {
+    padding: 30px 10px;
+    text-align: center;
+}
+
+.plugin-params-code {
+    font-family: Menlo, Monaco, Consolas, "Courier New", monospace;
+    font-size: 12px;
+    min-height: 300px;
+    resize: vertical;
+}
+
+.plugin-params-footer-status {
+    float: left;
+    padding-top: 7px;
+    text-align: left;
+}
+
+@media (max-width: 767px) {
+    .plugin-param:not(.plugin-param-boolean) .plugin-param-control {
+        flex-basis: 100%;
+        min-width: 0;
+    }
+
+    .plugin-params-count {
+        margin-left: 0;
+        width: 100%;
+    }
+
+    .plugin-params-footer-status {
+        float: none;
+        padding: 0 0 8px;
+    }
+}

@@ -1,0 +1,147 @@
+[
+    {
+        "element": "#managerSearchSlot",
+        "intro": "Find a video by title, description or ID. Search Fields controls which fields are searched.",
+        "position": "bottom"
+    },
+    {
+        "element": "#managerMoreFiltersToggle",
+        "intro": "More filters narrows the list by suggested, pinned, who can watch (public, user groups or one group), paid only, made for kids, downloads, sharing, series, views and duration. Each active filter appears as a chip; click a chip to remove it.",
+        "position": "bottom"
+    },
+    {
+        "element": "#managerClearFilters",
+        "intro": "Clear the search and all filters, enable all search fields and return to the first page.",
+        "position": "bottom"
+    },
+    {
+        "element": "#grid .content-title-link",
+        "intro": "Read the colored status badge beside each thumbnail: its icon and text identify the video's status. Hover over it for an explanation. Duration appears in the thumbnail's lower corner when available. These badges are informational; use More Options or Bulk actions to change status.",
+        "position": "bottom"
+    },
+    {
+        "element": "#grid .content-details",
+        "intro": "Open Details beside the video's status to expand its owner, category, access groups, formats and storage information below the title. On narrow phones, Details appears as an information icon.",
+        "position": "bottom"
+    },
+    {
+        "element": "#grid .content-actions",
+        "intro": "Edit opens the full video editor. The icons that follow are playback, copying the embed link/code, status, featured placement, likes/dislikes and deletion when available; hover over an icon for its action. More Options (...) is always last: Title and Description is a quick editor for just those fields, plus thumbnails, downloads and enabled plugin tools.",
+        "position": "left"
+    },
+    {
+        "element": "#managerToolsToggle",
+        "intro": "Open the page's More Options for statistics, sorting and administrative tools available to your account.",
+        "position": "bottom"
+    },
+    {
+        "element": "#userGroupsButton",
+        "intro": "This button allows you to manage User Groups in your platform.",
+        "position": "bottom"
+    },
+    {
+        "element": "#usersButton",
+        "intro": "This button provides access to the Users management page.",
+        "position": "bottom"
+    },
+    {
+        "element": "#videoChartButton",
+        "intro": "Use this button to view the Video Chart statistics.",
+        "position": "bottom"
+    },
+    {
+        "element": "#advertisingManagerButton",
+        "intro": "This button opens the Advertising Manager for managing ads on your platform.",
+        "position": "bottom"
+    },
+    {
+        "element": "#encodeVideoButton",
+        "intro": "Click here to encode video and audio using the encoding service.",
+        "position": "bottom"
+    },
+    {
+        "element": "#uploadMp4Button",
+        "intro": "This button lets you upload files directly without encoding, including formats like pdf, images, zip, mp4, and mp3.",
+        "position": "bottom"
+    },
+    {
+        "element": "#embedVideoLinkButton",
+        "intro": "Use this button to embed a video link from external sources.",
+        "position": "bottom"
+    },
+    {
+        "element": "#addArticleButton",
+        "intro": "Click here to add a new article to your platform.",
+        "position": "bottom"
+    },
+    {
+        "element": "#sortVideosButton",
+        "intro": "Show first: choose which videos appear first, and in what order, in the video lists sorted by newest first.",
+        "position": "bottom"
+    },
+    {
+        "element": "#checkBtn",
+        "intro": "Select or deselect all videos on the current page. Individual checkboxes select one video. Selection reveals bulk tools and a count. Changing pages, searching or refreshing clears the selection.",
+        "position": "bottom"
+    },
+    {
+        "element": "#statusBtnGroup",
+        "intro": "Here you can change the status of the selected videos to Active, Inactive, Unlisted, or Unpublished.",
+        "position": "bottom"
+    },
+    {
+        "element": "#addUserGroupBtnGroup",
+        "intro": "This option allows you to add the selected videos to a specific user group for controlled access.",
+        "position": "bottom"
+    },
+    {
+        "element": "#removeUserGroupBtnGroup",
+        "intro": "This option allows you to remove the selected videos from a specific user group.",
+        "position": "bottom"
+    },
+    {
+        "element": "#swapBtn",
+        "intro": "Use this button to swap the video file for another one while keeping the current video metadata.",
+        "position": "bottom"
+    },
+    {
+        "element": "#updateAllUsage",
+        "intro": "Click here to update the disk usage for all videos, providing updated storage statistics.",
+        "position": "bottom"
+    },
+    {
+        "element": "#deleteBtn",
+        "intro": "This button allows you to delete the selected videos from the system.",
+        "position": "bottom"
+    },
+    {
+        "element": "#filterButtonsVideoManagerCategory",
+        "intro": "Use this dropdown to filter videos by categories. You can search and select the category you want to filter.",
+        "position": "bottom"
+    },
+    {
+        "element": "#filterButtonsVideoManager",
+        "intro": "Filter videos by status such as Active, Inactive, Encoding, and more.",
+        "position": "bottom"
+    },
+    {
+        "element": "#filterTypeButtonsVideoManager",
+        "intro": "Use this dropdown to filter videos by type. You can choose between video, embed, image, article, or series.",
+        "position": "bottom"
+    },
+    {
+        "element": "#filterOwnerButtonsVideoManager",
+        "intro": "Choose My videos to list only the videos you own, or All users to manage every video on the site.",
+        "position": "bottom"
+    },
+    {
+        "element": "#filterSearchButtonsVideoManager",
+        "intro": "Customize your search fields here. You can select which fields to search for when you are filtering videos.",
+        "position": "bottom"
+    },
+    {
+        "element": "#compactMode",
+        "intro": "Compact Mode makes thumbnails and text smaller. Details, PlayLists and More Options remain available.",
+        "position": "bottom"
+    }
+]

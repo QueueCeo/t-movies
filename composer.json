@@ -1,0 +1,83 @@
+{
+    "name": "wwbn/avideo",
+    "description": "Audio Video Platform",
+    "type": "project",
+    "license": "proprietary",
+    "config": {
+        "platform-check": false,
+        "vendor-dir": "vendor",
+        "platform": {
+            "php": "8.2"
+        }
+    },
+    "require": {
+        "php": "^8.2",
+        "ext-curl": "*",
+        "ext-json": "*",
+        "ezyang/htmlpurifier": "^4.13",
+        "google/apiclient": "^2.18",
+        "google/apiclient-services": "^0.469",
+        "google/auth": "^1.14.3",
+        "guzzlehttp/guzzle": "^7.4",
+        "guzzlehttp/psr7": "^2.0 || ^2.4 || ^2.6 || ^2.7",
+        "hybridauth/hybridauth": "^3.3",
+        "james-heinrich/getid3": "^1.9",
+        "monolog/monolog": "^3.10",
+        "phpmailer/phpmailer": "^7.0",
+        "psr/cache": "^3.0",
+        "psr/http-message": "^2.0",
+        "singpolyma/openpgp-php": "^0.7.0",
+        "aws/aws-sdk-php": "^3.180",
+        "gliterd/backblaze-b2": "^1.1",
+        "paypal/rest-api-sdk-php": "^1.6",
+        "paypal/paypal-payouts-sdk": "^1.0",
+        "paypal/paypal-checkout-sdk": "^1.0",
+        "emojione/assets": "^4.5",
+        "mervick/emojionearea": "^3.4",
+        "emojione/emojione": "^4.5",
+        "abraham/twitteroauth": "^8.2",
+        "symfony/http-client": "^5.3",
+        "norkunas/onesignal-php-api": "^2.7",
+        "stripe/stripe-php": "^23.0",
+        "symfony/translation": "^5.3",
+        "amphp/amp": "^3.1",
+        "scssphp/scssphp": "^2.1",
+        "vimeo/vimeo-api": "^4.0",
+        "phpseclib/phpseclib": "^3.0",
+        "bunnycdn/storage": "^3.0",
+        "chillerlan/php-qrcode": "^6.0",
+        "erusev/parsedown": "^1.7",
+        "spomky-labs/otphp": "^11.4.3",
+        "christian-riesen/base32": "^2.0",
+        "react/socket": "^1.16",
+        "react/event-loop": "^1.5",
+        "elephantio/elephant.io": "^5.0",
+        "iamcal/sql-parser": "^0.8",
+        "ratchet/pawl": "^0.4.3",
+        "zircote/swagger-php": "^7.0",
+        "authorizenet/authorizenet": "^2.0",
+        "nyholm/psr7": "^1.8"
+    },
+    "require-dev": {
+        "mockery/mockery": "^1.6",
+        "phpunit/phpunit": "^9.6"
+    },
+    "scripts": {
+        "post-install-cmd": [
+            "@apply-patches"
+        ],
+        "post-update-cmd": [
+            "@apply-patches"
+        ],
+        "apply-patches": "sed -i.bak 's/sizeof(\\$v) <= 0 && is_array(\\$v)/is_array(\\$v) \\&\\& sizeof(\\$v) <= 0/' vendor/paypal/rest-api-sdk-php/lib/PayPal/Common/PayPalModel.php && rm -f vendor/paypal/rest-api-sdk-php/lib/PayPal/Common/PayPalModel.php.bak || true",
+        "test": "phpunit",
+        "test:unit": "phpunit tests/Unit",
+        "test:coverage": "phpunit --coverage-html coverage",
+        "test:filter": "phpunit --filter"
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tests\\": "tests/"
+        }
+    }
+}

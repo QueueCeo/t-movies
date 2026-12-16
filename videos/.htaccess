@@ -1,0 +1,26 @@
+# Hardened videos/ directory protection
+# Disable directory listing
+Options -Indexes
+
+# Never serve configuration or environment files directly
+<FilesMatch "(?i)^(configuration(\.template)?\.php|\.env.*)$">
+    <IfModule !authz_core_module>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+    <IfModule authz_core_module>
+        Require all denied
+    </IfModule>
+</FilesMatch>
+
+# Block direct unauthenticated downloads of raw video files;
+# playback must flow through authenticated HLS (.m3u8 / .ts) streams.
+<FilesMatch "\.(?i:mp4|mov|mkv|avi|webm|flv)$">
+    <IfModule !authz_core_module>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+    <IfModule authz_core_module>
+        Require all denied
+    </IfModule>
+</FilesMatch>

@@ -1,0 +1,14 @@
+FROM php:8.2-cli-bookworm
+
+# Adaptive HLS (720p / 480p) FFmpeg transcoding worker container
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/encoder
+COPY scripts/encode_hls.sh /opt/encoder/encode_hls.sh
+RUN chmod +x /opt/encoder/encode_hls.sh
+
+CMD ["sh", "-c", "echo 'AVideo FFmpeg HLS Encoder ready (720p/480p adaptive renditions) on /mnt/storage/videos'; tail -f /dev/null"]

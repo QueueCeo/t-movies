@@ -1,0 +1,97 @@
+services:
+  avideo-web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    container_name: avideo-web
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_HOST: ${DB_HOST:-mariadb}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_NAME: ${DB_NAME:-avideo}
+      DB_USER: ${DB_USER:-avideo}
+      DB_PASS: ${DB_PASS}
+      SYSTEM_ROOT_PATH: /var/www/html/
+      WEB_SITE_ROOT_URL: https://${DOMAIN}/
+      AVIDEO_SALT: ${AVIDEO_SALT}
+      AVIDEO_SALT_V2: ${AVIDEO_SALT_V2:-}
+      PAYMENT_WEBHOOK_SECRET: ${PAYMENT_WEBHOOK_SECRET}
+    volumes:
+      - ${VIDEOS_STORAGE_PATH:-/mnt/storage/videos}:/var/www/html/videos
+      - avideo-cache:/var/www/html/cache
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    networks:
+      - avideo-net
+
+  mariadb:
+    image: mariadb:11.4
+    container_name: avideo-mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASS}
+      MARIADB_DATABASE: ${DB_NAME:-avideo}
+      MARIADB_USER: ${DB_USER:-avideo}
+      MARIADB_PASSWORD: ${DB_PASS}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - ./my.cnf:/etc/mysql/conf.d/custom.cnf:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks:
+      - avideo-net
+
+  avideo-encoder:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.encoder
+    container_name: avideo-encoder
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      AVIDEO_WEB_URL: https://${DOMAIN}/
+      HLS_RENDITIONS: "720p:1280x720:2800k,480p:854x480:1400k"
+      HLS_SEGMENT_DURATION: "6"
+      FFMPEG_THREADS: ${FFMPEG_THREADS:-4}
+    volumes:
+      - ${VIDEOS_STORAGE_PATH:-/mnt/storage/videos}:/mnt/storage/videos
+    depends_on:
+      - avideo-web
+    networks:
+      - avideo-net
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: avideo-caddy
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - avideo-web
+    networks:
+      - avideo-net
+
+volumes:
+  mariadb-data:
+  avideo-cache:
+  caddy-data:
+  caddy-config:
+
+networks:
+  avideo-net:
+    driver: bridge

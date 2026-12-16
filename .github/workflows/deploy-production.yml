@@ -1,0 +1,102 @@
+name: Deploy Production
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Bake Brand & Deploy AVideo Production Stack
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python & bake latest branding
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run scripts/apply_brand.py
+        shell: bash
+        run: |
+          python3 -m pip install --upgrade pip pillow
+          python3 scripts/apply_brand.py
+
+      - name: Resolve production domain from brand.json
+        id: brand
+        shell: bash
+        run: |
+          DOMAIN=$(python3 -c 'import json; print(json.load(open("brand.json"))["domain"])')
+          echo "domain=${DOMAIN}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure ephemeral SSH key
+        shell: bash
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync application code via rsync (preserving /mnt/storage/videos)
+        shell: bash
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "${SERVER_USER}@${SERVER_HOST}" "mkdir -p /opt/avideo"
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='.venv/' \
+            --exclude='.env' \
+            --exclude='deploy/.env' \
+            --exclude='videos/' \
+            --exclude='cache/*' \
+            -e "ssh -i ~/.ssh/deploy_key" \
+            ./ "${SERVER_USER}@${SERVER_HOST}:/opt/avideo/"
+
+      - name: Restart services & run idempotent AVideo configuration
+        shell: bash
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          DOMAIN: ${{ steps.brand.outputs.domain }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          AVIDEO_SALT: ${{ secrets.AVIDEO_SALT }}
+          PAYMENT_WEBHOOK_SECRET: ${{ secrets.PAYMENT_WEBHOOK_SECRET }}
+        run: |
+          ssh -i ~/.ssh/deploy_key "${SERVER_USER}@${SERVER_HOST}" bash -s <<'REMOTE'
+          set -euo pipefail
+          cd /opt/avideo
+          mkdir -p /mnt/storage/videos
+          if [ ! -f /mnt/storage/videos/configuration.php ]; then
+            cp videos/configuration.template.php /mnt/storage/videos/configuration.php
+            chmod 600 /mnt/storage/videos/configuration.php
+          fi
+          cp videos/.htaccess /mnt/storage/videos/.htaccess
+          docker compose -f deploy/docker-compose.yml up -d --build --remove-orphans
+          docker compose -f deploy/docker-compose.yml exec -T avideo-web php /var/www/html/scripts/configure_avideo.php
+          REMOTE
+
+      - name: Verify HTTPS health check
+        shell: bash
+        env:
+          DOMAIN: ${{ steps.brand.outputs.domain }}
+        run: |
+          curl -fsSL --retry 5 --retry-delay 5 "https://${DOMAIN}/" > /dev/null
+          echo "HTTPS health check passed for https://${DOMAIN}/"
+
+      - name: Clean up ephemeral SSH key
+        if: always()
+        shell: bash
+        run: |
+          rm -f ~/.ssh/deploy_key

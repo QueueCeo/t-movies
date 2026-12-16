@@ -1,0 +1,24 @@
+{
+  "name": "Agasobanuye Stream",
+  "short_name": "Agasobanuye",
+  "description": "Agasobanuye Stream \u2014 Cinema & Agasobanuye Streaming",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B0F17",
+  "theme_color": "#E43425",
+  "icons": [
+    {
+      "src": "/view/img/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/view/img/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

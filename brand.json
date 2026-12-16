@@ -1,0 +1,16 @@
+{
+  "app_name": "Agasobanuye Stream",
+  "domain": "stream.yourdomain.com",
+  "logo_source_path": "brand/logo.png",
+  "primary_hex": "AUTO",
+  "accent_hex": "AUTO",
+  "background_hex": "#0B0F17",
+  "categories": [
+    "Agasobanuye",
+    "Action",
+    "Series",
+    "Comedy"
+  ],
+  "require_login_to_watch": true,
+  "allow_raw_downloads": false
+}
