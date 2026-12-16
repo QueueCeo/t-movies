@@ -1,0 +1,10 @@
+services:
+  avideo-web:
+    ports:
+      - "8080:80"
+    environment:
+      WEB_SITE_ROOT_URL: http://localhost:8080/
+    volumes:
+      - ..:/var/www/html
+      - ../videos:/var/www/html/videos
+      - avideo-cache:/var/www/html/cache

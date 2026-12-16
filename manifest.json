@@ -1,7 +1,7 @@
 {
-  "name": "Agasobanuye Stream",
-  "short_name": "Agasobanuye",
-  "description": "Agasobanuye Stream \u2014 Cinema & Agasobanuye Streaming",
+  "name": "Queue Movies",
+  "short_name": "Queue Movies",
+  "description": "Queue Movies \u2014 Cinema & Agasobanuye Streaming",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",

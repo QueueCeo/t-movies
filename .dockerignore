@@ -1,0 +1,14 @@
+.git
+.venv
+.env
+deploy/.env
+videos/configuration.php
+videos/*.mp4
+videos/*.mkv
+videos/*.mov
+cache/*
+!cache/.gitkeep
+*.sql
+*.sqlite
+*.key
+*.pem

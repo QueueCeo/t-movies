@@ -380,7 +380,7 @@ def main() -> int:
         return 1
 
     brand: Dict[str, object] = json.loads(brand_json_path.read_text(encoding="utf-8"))
-    app_name = str(brand.get("app_name", "Agasobanuye Stream")).strip() or "Agasobanuye Stream"
+    app_name = str(brand.get("app_name", "Queue Movies")).strip() or "Queue Movies"
     domain = str(brand.get("domain", "stream.yourdomain.com")).strip()
     logo_rel = str(brand.get("logo_source_path", "brand/logo.png")).strip()
     bg_hex = normalize_hex(str(brand.get("background_hex", DEFAULT_BACKGROUND_HEX)), DEFAULT_BACKGROUND_HEX)

@@ -31,7 +31,7 @@ if (!is_array($brand)) {
     exit(1);
 }
 
-$appName = trim((string) ($brand['app_name'] ?? 'Agasobanuye Stream'));
+$appName = trim((string) ($brand['app_name'] ?? 'Queue Movies'));
 $categories = is_array($brand['categories'] ?? null)
     ? $brand['categories']
     : ['Agasobanuye', 'Action', 'Series', 'Comedy'];
