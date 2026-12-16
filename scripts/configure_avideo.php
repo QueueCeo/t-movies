@@ -175,7 +175,7 @@ $upsertPlugin(
 // 3. Activate YouPHPFlix2 Netflix-style layout (Hero Spotlight + Continue Watching + Category Rows)
 $upsertPlugin(
     $mysqli,
-    'e3a568e6-ef61-4dcc-aadf-0109e9be8e36',
+    'e3a568e6-ef61-4dcc-aad0-0109e9be8e36',
     'YouPHPFlix2',
     'YouPHPFlix2',
     '1.0',

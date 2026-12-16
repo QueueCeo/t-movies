@@ -5,6 +5,11 @@ services:
     environment:
       WEB_SITE_ROOT_URL: http://localhost:8080/
     volumes:
-      - ..:/var/www/html
       - ../videos:/var/www/html/videos
+      - ../brand.json:/var/www/html/brand.json:ro
+      - ../manifest.json:/var/www/html/manifest.json:ro
+      - ../view/css/brand-theme.css:/var/www/html/view/css/brand-theme.css:ro
+      - ../view/img/brand:/var/www/html/view/img/brand:ro
+      - ../plugin/CustomPlatform:/var/www/html/plugin/CustomPlatform:ro
+      - ../scripts:/var/www/html/scripts:ro
       - avideo-cache:/var/www/html/cache
