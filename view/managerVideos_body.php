@@ -2,7 +2,7 @@
 global $statusThatShowTheCompleteMenu;
 require_once $global['systemRootPath'] . 'objects/video.php';
 
-$video_id = $_REQUEST['video_id'];
+$video_id = $_REQUEST['video_id'] ?? '';
 if (!empty($video_id) && Video::canEdit($video_id)) {
     $editVideo = Video::getVideo($video_id, '');
 }

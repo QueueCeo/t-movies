@@ -151,6 +151,7 @@ if (!empty($theme)) {
 <?php
     }
 }
+$filename = '';
 if (empty($global['userBootstrapLatest'])) {
     $filename = Video::getStoragePath() . "cache/custom.css";
 }

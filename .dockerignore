@@ -9,6 +9,9 @@ videos/*.mov
 cache/*
 !cache/.gitkeep
 *.sql
+!install/database.sql
+!updatedb/*.sql
+!plugin/**/install/*.sql
 *.sqlite
 *.key
 *.pem

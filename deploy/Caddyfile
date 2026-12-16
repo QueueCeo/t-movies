@@ -9,14 +9,15 @@
         -Server
     }
 
-    # Block dotfiles, configuration files, and raw video downloads
+    # Case-insensitive blocks for dotfiles, configs, logs, dumps, and scripts inside writable dirs
     @forbidden {
-        path /.env* /.git* /videos/configuration*.php /deploy/* /scripts/*
+        path_regexp forbidden (?i)^/(\.env|\.git|deploy/|scripts/|cache/|videos/.*\.(php[0-9a-z]*|phtml|phar|sh|log|sql|bak)$|.*\.(pem|crt|p12|pfx)$)
     }
     respond @forbidden 403
 
+    # Case-insensitive block on direct unauthenticated raw video downloads (force HLS streaming)
     @rawMedia {
-        path_regexp raw ^/videos/.*\.(mp4|mov|mkv|avi|webm|flv)$
+        path_regexp raw (?i)^/videos/.*\.(mp4|mov|mkv|avi|webm|flv)$
     }
     respond @rawMedia 403
 

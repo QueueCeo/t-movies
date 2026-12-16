@@ -4,10 +4,10 @@ declare(strict_types=1);
 /**
  * Idempotent AVideo Netflix-Style Setup Script.
  *
- * Reads brand.json (single source of truth), configures platform title, dark mode,
- * YouPHPFlix2 (Hero Spotlight + Continue Watching + horizontal category rows),
- * CustomPlatform plugin, Active Subscribers user group, categories, raw download
- * restriction, and login-required watching.
+ * Reads brand.json (single source of truth), configures platform title, dark netflix theme,
+ * branded navbar logos, YouPHPFlix2, VideosStatistics (watch history & tracking), PlayLists,
+ * CustomizeAdvanced (enables direct movie/thumbnail uploads), CustomizeUser, CustomPlatform,
+ * Active Subscribers group, and categories — merging existing plugin JSON non-destructively.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -45,18 +45,6 @@ $dbPass = getenv('DB_PASS') ?: '';
 $dbName = getenv('DB_NAME') ?: '';
 
 if ($dbUser === '' || $dbName === '') {
-    $configFile = $repoRoot . '/videos/configuration.php';
-    if (is_readable($configFile)) {
-        require_once $configFile;
-        $dbHost = (string) ($mysqlHost ?? $dbHost);
-        $dbPort = (int) ($mysqlPort ?? $dbPort);
-        $dbUser = (string) ($mysqlUser ?? $dbUser);
-        $dbPass = (string) ($mysqlPass ?? $dbPass);
-        $dbName = (string) ($mysqlDatabase ?? $dbName);
-    }
-}
-
-if ($dbUser === '' || $dbName === '') {
     fwrite(STDERR, "ERROR: Database credentials missing (set DB_HOST/DB_USER/DB_PASS/DB_NAME).\n");
     exit(1);
 }
@@ -65,9 +53,6 @@ mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
 $mysqli = new mysqli($dbHost, $dbUser, $dbPass, $dbName, $dbPort);
 $mysqli->set_charset('utf8mb4');
 
-/**
- * Helper to check whether a column exists on a table before updating.
- */
 $columnExists = static function (mysqli $db, string $table, string $column): bool {
     $stmt = $db->prepare(
         'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
@@ -82,7 +67,8 @@ $columnExists = static function (mysqli $db, string $table, string $column): boo
 };
 
 /**
- * Upsert a plugin row in AVideo's `plugins` table idempotently.
+ * Non-destructive plugin upsert: merges managed keys into existing object_data JSON
+ * so admin customizations in /plugins are preserved across deployments.
  */
 $upsertPlugin = static function (
     mysqli $db,
@@ -90,31 +76,40 @@ $upsertPlugin = static function (
     string $name,
     string $dirName,
     string $pluginVersion,
-    array $objectData
+    array $managedData
 ): void {
-    $jsonData = json_encode($objectData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $select = $db->prepare('SELECT id, object_data FROM plugins WHERE dirName = ? OR uuid = ? LIMIT 1');
+    $select->bind_param('ss', $dirName, $uuid);
+    $select->execute();
+    $existingId = null;
+    $existingJson = '';
+    $select->bind_result($existingId, $existingJson);
+    $found = $select->fetch();
+    $select->close();
+
+    $existingData = [];
+    if ($found && is_string($existingJson) && trim($existingJson) !== '') {
+        $decoded = json_decode($existingJson, true);
+        if (is_array($decoded)) {
+            $existingData = $decoded;
+        }
+    }
+
+    $merged = array_merge($existingData, $managedData);
+    $jsonData = json_encode($merged, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     if ($jsonData === false) {
         $jsonData = '{}';
     }
 
-    $select = $db->prepare('SELECT id FROM plugins WHERE dirName = ? OR uuid = ? LIMIT 1');
-    $select->bind_param('ss', $dirName, $uuid);
-    $select->execute();
-    $existingId = null;
-    $select->bind_result($existingId);
-    $found = $select->fetch();
-    $select->close();
-
+    $status = 'active';
     if ($found && $existingId !== null) {
-        $status = 'active';
         $update = $db->prepare(
-            'UPDATE plugins SET status = ?, object_data = ?, pluginversion = ?, modified = NOW() WHERE id = ?'
+            'UPDATE plugins SET uuid = ?, status = ?, object_data = ?, pluginversion = ?, modified = NOW() WHERE id = ?'
         );
-        $update->bind_param('sssi', $status, $jsonData, $pluginVersion, $existingId);
+        $update->bind_param('ssssi', $uuid, $status, $jsonData, $pluginVersion, $existingId);
         $update->execute();
         $update->close();
     } else {
-        $status = 'active';
         $insert = $db->prepare(
             'INSERT INTO plugins (uuid, status, name, dirName, object_data, pluginversion, created, modified) VALUES (?, ?, ?, ?, ?, ?, NOW(), NOW())'
         );
@@ -124,9 +119,12 @@ $upsertPlugin = static function (
     }
 };
 
-// 1. Update core AVideo site configuration (title, dark theme, download & login policies)
-$disableDownloads = $allowRawDownloads ? 0 : 1;
-$requireLoginFlag = $requireLoginToWatch ? 1 : 0;
+// 1. Update core AVideo site configuration (title, real netflix dark theme, branded logos, downloads)
+$themeJson = json_encode([
+    'light' => 'default',
+    'dark' => 'netflix',
+    'defaultTheme' => 'dark',
+], JSON_UNESCAPED_SLASHES);
 
 if ($columnExists($mysqli, 'configurations', 'webSiteTitle')) {
     $stmt = $mysqli->prepare('UPDATE configurations SET webSiteTitle = ?, modified = NOW() WHERE id = 1');
@@ -135,10 +133,25 @@ if ($columnExists($mysqli, 'configurations', 'webSiteTitle')) {
     $stmt->close();
 }
 
-if ($columnExists($mysqli, 'configurations', 'theme')) {
-    $theme = 'dark';
+if ($columnExists($mysqli, 'configurations', 'theme') && is_string($themeJson)) {
     $stmt = $mysqli->prepare('UPDATE configurations SET theme = ?, modified = NOW() WHERE id = 1');
-    $stmt->bind_param('s', $theme);
+    $stmt->bind_param('s', $themeJson);
+    $stmt->execute();
+    $stmt->close();
+}
+
+if ($columnExists($mysqli, 'configurations', 'logo')) {
+    $logoPath = 'view/img/brand/logo-navbar.png';
+    $stmt = $mysqli->prepare('UPDATE configurations SET logo = ?, modified = NOW() WHERE id = 1');
+    $stmt->bind_param('s', $logoPath);
+    $stmt->execute();
+    $stmt->close();
+}
+
+if ($columnExists($mysqli, 'configurations', 'logo_small')) {
+    $logoSmall = 'view/img/brand/logo-small.png';
+    $stmt = $mysqli->prepare('UPDATE configurations SET logo_small = ?, modified = NOW() WHERE id = 1');
+    $stmt->bind_param('s', $logoSmall);
     $stmt->execute();
     $stmt->close();
 }
@@ -151,14 +164,7 @@ if ($columnExists($mysqli, 'configurations', 'allow_download')) {
     $stmt->close();
 }
 
-if ($columnExists($mysqli, 'configurations', 'doNotAllowAnonimusAccess')) {
-    $stmt = $mysqli->prepare('UPDATE configurations SET doNotAllowAnonimusAccess = ?, modified = NOW() WHERE id = 1');
-    $stmt->bind_param('i', $requireLoginFlag);
-    $stmt->execute();
-    $stmt->close();
-}
-
-// 2. Ensure CustomizeAdvanced disables raw downloads & enforces login watching
+// 2. CustomizeAdvanced: enable direct movie/thumbnail uploads in /mvideos & disable raw downloads
 $upsertPlugin(
     $mysqli,
     '55a4fa56-8a30-48d4-a0fb-8aa6b3f69033',
@@ -166,37 +172,76 @@ $upsertPlugin(
     'CustomizeAdvanced',
     '1.0',
     [
-        'doNotAllowAnonimusAccess' => $requireLoginToWatch,
+        'doNotShowUploadMP4Button' => false,
+        'disableMP4Upload' => false,
+        'disableImageUpload' => false,
+        'doNotShowUploadButton' => false,
         'disableDownloadVideosList' => !$allowRawDownloads,
-        'doNotShowRightMenu' => false,
     ]
 );
 
-// 3. Activate YouPHPFlix2 Netflix-style layout (Hero Spotlight + Continue Watching + Category Rows)
+// 3. CustomizeUser: enforce download restrictions cleanly (catalog browsing remains open; CustomPlatform gates watch)
+$upsertPlugin(
+    $mysqli,
+    '55a4fa56-8a30-48d4-a0fb-8aa6b3fuser3',
+    'CustomizeUser',
+    'CustomizeUser',
+    '1.0',
+    [
+        'userMustBeLoggedIn' => false,
+        'nonAdminCannotDownload' => !$allowRawDownloads,
+        'userCanAllowFilesDownload' => false,
+    ]
+);
+
+// 4. YouPHPFlix2: Netflix-style Hero Spotlight, Continue Watching, Watch Later, Favorites & Category Rows
 $upsertPlugin(
     $mysqli,
     'e3a568e6-ef61-4dcc-aad0-0109e9be8e36',
     'YouPHPFlix2',
     'YouPHPFlix2',
-    '1.0',
+    '1.1',
     [
         'pageDots' => true,
         'BigVideo' => true,
         'BigVideoPlayIcon' => true,
-        'BigVideoPlayDescription' => true,
+        'RemoveBigVideoDescription' => false,
         'DateAdded' => true,
         'DateAddedAutoPlay' => false,
         'MostPopular' => true,
         'MostWatched' => true,
+        'Trending' => true,
+        'Suggested' => true,
         'Categories' => true,
-        'ContinueWatching' => true,
+        'WatchLater' => true,
+        'Favorites' => true,
+        'PlayList' => true,
         'landscapePosters' => false,
-        'backgroundRGB' => '11,15,23',
-        'useGalleryMode' => false,
+        'useGalleryModeOnCategory' => false,
     ]
 );
 
-// 4. Activate CustomPlatform subscription + translator badge plugin
+// 5. VideosStatistics: enables per-user watch history tab in /user & Continue Watching progress tracking
+$upsertPlugin(
+    $mysqli,
+    'VideosStatistics-5ee8405eaaa16',
+    'VideosStatistics',
+    'VideosStatistics',
+    '1.0',
+    []
+);
+
+// 6. PlayLists: enables Watch Later, Favorites, and Series / Programs rows
+$upsertPlugin(
+    $mysqli,
+    'plist12345-370-4b1f-977a-fd0e5cabtube',
+    'PlayLists',
+    'PlayLists',
+    '1.0',
+    []
+);
+
+// 7. CustomPlatform: subscription paywall & Translator / Narrator badges
 $upsertPlugin(
     $mysqli,
     'c9a4e7b1-54f2-4a91-9e1d-7b82f3c10a44',
@@ -210,11 +255,11 @@ $upsertPlugin(
         'disableRawDownloads' => !$allowRawDownloads,
         'restrictedCategories' => implode(',', array_map('strval', $categories)),
         'showTranslatorBadge' => true,
-        'paywallPath' => '/subscribe',
+        'paywallPath' => '/user',
     ]
 );
 
-// 5. Ensure "Active Subscribers" User Group exists
+// 8. Ensure "Active Subscribers" User Group exists
 $groupName = 'Active Subscribers';
 $grpSelect = $mysqli->prepare('SELECT id FROM users_groups WHERE group_name = ? LIMIT 1');
 $grpSelect->bind_param('s', $groupName);
@@ -232,7 +277,15 @@ if (!$grpFound) {
     $grpInsert->close();
 }
 
-// 6. Create missing categories from brand.json (Agasobanuye, Action, Series, Comedy)
+// 9. Resolve admin user ID for category ownership FK
+$adminUserId = 1;
+$adminRes = $mysqli->query('SELECT id FROM users ORDER BY isAdmin DESC, id ASC LIMIT 1');
+if ($adminRes && ($row = $adminRes->fetch_row())) {
+    $adminUserId = (int) $row[0];
+}
+$hasCatUsersId = $columnExists($mysqli, 'categories', 'users_id');
+
+// 10. Create missing categories from brand.json (Agasobanuye, Action, Series, Comedy)
 $createdCategories = [];
 foreach ($categories as $catRaw) {
     $catName = trim((string) $catRaw);
@@ -255,10 +308,17 @@ foreach ($categories as $catRaw) {
     if (!$exists) {
         $description = "{$catName} catalog on {$appName}";
         $iconClass = 'fas fa-film';
-        $catInsert = $mysqli->prepare(
-            'INSERT INTO categories (name, clean_name, description, iconClass, created, modified) VALUES (?, ?, ?, ?, NOW(), NOW())'
-        );
-        $catInsert->bind_param('ssss', $catName, $cleanName, $description, $iconClass);
+        if ($hasCatUsersId) {
+            $catInsert = $mysqli->prepare(
+                'INSERT INTO categories (name, clean_name, description, iconClass, users_id, created, modified) VALUES (?, ?, ?, ?, ?, NOW(), NOW())'
+            );
+            $catInsert->bind_param('ssssi', $catName, $cleanName, $description, $iconClass, $adminUserId);
+        } else {
+            $catInsert = $mysqli->prepare(
+                'INSERT INTO categories (name, clean_name, description, iconClass, created, modified) VALUES (?, ?, ?, ?, NOW(), NOW())'
+            );
+            $catInsert->bind_param('ssss', $catName, $cleanName, $description, $iconClass);
+        }
         $catInsert->execute();
         $catInsert->close();
         $createdCategories[] = $catName;
@@ -267,8 +327,28 @@ foreach ($categories as $catRaw) {
 
 $mysqli->close();
 
-echo "[configure_avideo] Configured '{$appName}' (dark theme, YouPHPFlix2, CustomPlatform).\n";
+// 11. Clear stale AVideo file cache so updated DB configs/plugins apply immediately
+foreach ([$repoRoot . '/videos/cache', $repoRoot . '/cache'] as $cacheDir) {
+    if (!is_dir($cacheDir)) {
+        continue;
+    }
+    $items = scandir($cacheDir);
+    if (!is_array($items)) {
+        continue;
+    }
+    foreach ($items as $item) {
+        if ($item === '.' || $item === '..' || $item === '.gitkeep') {
+            continue;
+        }
+        $fullPath = $cacheDir . '/' . $item;
+        if (is_file($fullPath)) {
+            @unlink($fullPath);
+        }
+    }
+}
+
+echo "[configure_avideo] Configured '{$appName}' (netflix dark theme, branded logos, direct uploads, YouPHPFlix2, VideosStatistics, PlayLists, CustomPlatform).\n";
 echo "[configure_avideo] Active Subscribers group ID: {$grpId}\n";
 echo '[configure_avideo] Categories ensured: ' . implode(', ', array_map('strval', $categories)) . "\n";
 echo '[configure_avideo] Newly created categories: ' . (empty($createdCategories) ? 'none (already present)' : implode(', ', $createdCategories)) . "\n";
-echo "[configure_avideo] Require login to watch: " . ($requireLoginToWatch ? 'true' : 'false') . " | Allow raw downloads: " . ($allowRawDownloads ? 'true' : 'false') . "\n";
+echo '[configure_avideo] Require login to watch: ' . ($requireLoginToWatch ? 'true' : 'false') . ' | Allow raw downloads: ' . ($allowRawDownloads ? 'true' : 'false') . "\n";

@@ -3,23 +3,26 @@
 Centralized Brand Engine for AVideo (Single Source of Truth: brand.json).
 
 Reads brand.json at the repository root, extracts dominant primary and
-high-contrast accent colors from brand/logo.png when configured as "AUTO"
-(defaulting to #E50914 and #0B0F17 dark cinema aesthetics), and generates:
+high-contrast accent colors from brand/logo.png when configured as "AUTO",
+auto-keys uniform opaque dark borders for crisp transparent navbar logos,
+and generates:
   - view/img/brand/favicon.ico (+ root favicon.ico)
   - view/img/brand/apple-touch-icon.png (180x180)
   - view/img/brand/icon-192.png (192x192)
   - view/img/brand/icon-512.png (512x512)
-  - view/img/brand/logo-navbar.png (height 64px, crisp navbar logo)
+  - view/img/brand/logo-navbar.png (retina 96px height, tightly cropped transparent PNG)
+  - view/img/brand/logo-small.png (64x64 transparent emblem)
   - view/img/brand/logo-splash.png (512x512 splash logo)
   - manifest.json (PWA web app manifest)
-  - view/css/brand-theme.css (YouPHPFlix2 dark cinema theme, 1.05x hover zoom,
-    accent focus rings, branded navbar logo, Continue Watching progress bars)
+  - view/css/brand-theme.css (YouPHPFlix2 .flix-* dark cinema theme, 1.05x poster zoom,
+    accent focus rings, branded navbar logo, scoped Continue Watching progress bars)
 """
 
 from __future__ import annotations
 
 import colorsys
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -139,25 +142,64 @@ def extract_colors_from_logo(logo: Image.Image, bg_hex: str) -> Tuple[str, str]:
     return rgb_to_hex(primary_rgb), rgb_to_hex(accent_rgb)
 
 
-def trim_and_fit(
-    logo: Image.Image, canvas_w: int, canvas_h: int, max_ratio: float = 0.80
-) -> Image.Image:
+def key_uniform_opaque_background(logo: Image.Image) -> Image.Image:
+    """If the logo has a uniform opaque corner background, key it to transparent with soft feathering."""
     rgba = logo.convert("RGBA")
-    bbox = rgba.getbbox()
-    if bbox:
-        rgba = rgba.crop(bbox)
+    w, h = rgba.size
+    corners = [
+        rgba.getpixel((0, 0)),
+        rgba.getpixel((w - 1, 0)),
+        rgba.getpixel((0, h - 1)),
+        rgba.getpixel((w - 1, h - 1)),
+    ]
+    if not all(c[3] >= 240 for c in corners):
+        return rgba
+
+    # Verify all 4 corners share approximately the same solid background color
+    r0 = sum(c[0] for c in corners) / 4.0
+    g0 = sum(c[1] for c in corners) / 4.0
+    b0 = sum(c[2] for c in corners) / 4.0
+    if any(math.sqrt((c[0] - r0) ** 2 + (c[1] - g0) ** 2 + (c[2] - b0) ** 2) > 28 for c in corners):
+        return rgba
+
+    src_pixels = rgba.get_flattened_data() if hasattr(rgba, "get_flattened_data") else rgba.getdata()
+    new_pixels: List[Tuple[int, int, int, int]] = []
+    for r, g, b, a in src_pixels:
+        dist = math.sqrt((r - r0) ** 2 + (g - g0) ** 2 + (b - b0) ** 2)
+        if dist <= 18.0:
+            new_pixels.append((r, g, b, 0))
+        elif dist <= 38.0:
+            feather = int(round(a * ((dist - 18.0) / 20.0)))
+            new_pixels.append((r, g, b, feather))
+        else:
+            new_pixels.append((r, g, b, a))
+
+    out = Image.new("RGBA", (w, h))
+    out.putdata(new_pixels)
+    return out
+
+
+def trim_logo(logo: Image.Image) -> Image.Image:
+    keyed = key_uniform_opaque_background(logo)
+    bbox = keyed.getbbox()
+    return keyed.crop(bbox) if bbox else keyed
+
+
+def fit_centered(
+    trimmed: Image.Image, canvas_w: int, canvas_h: int, max_ratio: float = 0.80
+) -> Image.Image:
     max_w = max(1, int(canvas_w * max_ratio))
     max_h = max(1, int(canvas_h * max_ratio))
-    scale = min(max_w / rgba.width, max_h / rgba.height)
-    new_w = max(1, int(round(rgba.width * scale)))
-    new_h = max(1, int(round(rgba.height * scale)))
-    resized = rgba.resize((new_w, new_h), Image.Resampling.LANCZOS)
+    scale = min(max_w / trimmed.width, max_h / trimmed.height)
+    new_w = max(1, int(round(trimmed.width * scale)))
+    new_h = max(1, int(round(trimmed.height * scale)))
+    resized = trimmed.resize((new_w, new_h), Image.Resampling.LANCZOS)
     canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
     canvas.paste(resized, ((canvas_w - new_w) // 2, (canvas_h - new_h) // 2), resized)
     return canvas
 
 
-def make_square_icon(logo: Image.Image, size: int, bg_hex: str, primary_hex: str) -> Image.Image:
+def make_square_icon(trimmed: Image.Image, size: int, bg_hex: str, primary_hex: str) -> Image.Image:
     bg_rgb = hex_to_rgb(bg_hex)
     pr_rgb = hex_to_rgb(primary_hex)
     canvas = Image.new("RGBA", (size, size), (*bg_rgb, 255))
@@ -167,7 +209,7 @@ def make_square_icon(logo: Image.Image, size: int, bg_hex: str, primary_hex: str
     draw.ellipse([margin, margin, size - margin, size - margin], fill=(*pr_rgb, 48))
     glow = glow.filter(ImageFilter.GaussianBlur(radius=max(3, size // 8)))
     composed = Image.alpha_composite(canvas, glow)
-    fg = trim_and_fit(logo, size, size, max_ratio=0.76)
+    fg = fit_centered(trimmed, size, size, max_ratio=0.78)
     return Image.alpha_composite(composed, fg).convert("RGBA")
 
 
@@ -182,13 +224,15 @@ def generate_css(
     app_name: str, primary_hex: str, accent_hex: str, bg_hex: str
 ) -> str:
     surface_hex, elevated_hex = derive_surfaces(bg_hex)
+    safe_comment_name = app_name.replace("*/", "").replace("/*", "")
     return f"""/*
  * Auto-generated by scripts/apply_brand.py from brand.json
- * Brand: {app_name}
+ * Brand: {safe_comment_name}
  * Do not hardcode brand colors here manually; edit brand.json and re-run apply_brand.py.
  */
 
-:root {{
+:root,
+.flickity-area {{
     --brand-primary: {primary_hex};
     --brand-accent: {accent_hex};
     --brand-bg: {bg_hex};
@@ -196,81 +240,74 @@ def generate_css(
     --brand-surface-elevated: {elevated_hex};
     --brand-text: #F8FAFC;
     --brand-text-muted: #94A3B8;
+    --flix-surface: var(--brand-bg);
+    --flix-text: var(--brand-text);
 }}
 
 html,
-body,
-body.dark,
-#mainContainer,
-.YouPHPFlix2,
-.container-fluid,
-.panel,
-.panel-default,
-.panel-body,
-.list-group-item,
-.modal-content {{
-    background-color: var(--brand-bg) !important;
-    color: var(--brand-text) !important;
+body {{
+    background-color: var(--brand-bg);
+    color: var(--brand-text);
 }}
 
-/* Top Navbar & Branded Logo */
-.navbar,
-.navbar-default,
-#mainNavBar {{
-    background: linear-gradient(180deg, rgba(11, 15, 23, 0.98) 0%, rgba(11, 15, 23, 0.86) 100%) !important;
+/* Top Navbar & Crisp Retina Brand Logo */
+#mainNavBar,
+.navbar-fixed-top,
+.navbar-default {{
+    background: linear-gradient(180deg, rgba(11, 15, 23, 0.98) 0%, rgba(11, 15, 23, 0.88) 100%) !important;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
     backdrop-filter: blur(10px);
 }}
 
-.navbar-brand img,
-#mainNavBar .navbar-brand img {{
-    max-height: 40px !important;
+#mainNavBar #mainNavbarLogo img,
+#mainNavBar .navbar-brand img,
+.navbar-brand img {{
+    max-height: 44px !important;
+    height: auto !important;
     width: auto !important;
+    max-width: 100%;
     object-fit: contain;
 }}
 
-/* Hero Spotlight Banner (YouPHPFlix2) */
-.YouPHPFlix2 .poster,
-.YouPHPFlix2 #bigVideo,
-.YouPHPFlix2 .bigVideoContainer {{
-    background-color: var(--brand-surface) !important;
+/* YouPHPFlix2 Dark Cinema Canvas & Hero Spotlight */
+#mainContainer.flickity-area,
+.flix-catalog {{
+    background-color: var(--brand-bg) !important;
+    color: var(--brand-text) !important;
+}}
+
+.flix-hero,
+#bigVideo {{
+    background-color: var(--brand-surface);
     border-radius: 14px;
     overflow: hidden;
     position: relative;
 }}
 
-.YouPHPFlix2 .poster::after,
-.YouPHPFlix2 #bigVideo::after {{
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, rgba(11, 15, 23, 0.92) 0%, rgba(11, 15, 23, 0.50) 50%, transparent 100%),
-                linear-gradient(0deg, var(--brand-bg) 0%, transparent 45%);
-    pointer-events: none;
+.flix-hero .posterDetails,
+#bigVideo .posterDetails {{
+    position: relative;
+    z-index: 2;
 }}
 
-/* Poster Cards: 1.05x Smooth Hover/Focus Zoom + High-Contrast Accent Focus Ring */
-.YouPHPFlix2 .thumbsImage,
-.YouPHPFlix2 .carousel-cell,
-.galleryVideo,
+/* Poster Cards: Smooth 1.05x Hover/Focus Zoom + High-Contrast Accent Focus Ring */
+.flix-carousel .thumbsImage,
+.galleryVideo .thumbsImage,
 .videosDetails .thumbsImage,
 .brand-poster-card {{
     position: relative;
     border-radius: 10px !important;
-    overflow: hidden;
-    background-color: var(--brand-surface) !important;
+    background-color: var(--brand-surface);
     transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
                 box-shadow 200ms ease,
                 border-color 200ms ease !important;
     border: 2px solid transparent;
 }}
 
-.YouPHPFlix2 .thumbsImage:hover,
-.YouPHPFlix2 .thumbsImage:focus-within,
-.YouPHPFlix2 .carousel-cell:hover,
-.YouPHPFlix2 .carousel-cell:focus-within,
-.galleryVideo:hover,
-.galleryVideo:focus-within,
+.flix-carousel .thumbsImage:hover,
+.flix-carousel .thumbsImage:focus-within,
+.galleryVideo .thumbsImage:hover,
+.galleryVideo .thumbsImage:focus-within,
 .brand-poster-card:hover,
 .brand-poster-card:focus-within {{
     transform: scale(1.05) !important;
@@ -288,10 +325,9 @@ input:focus-visible,
     outline-offset: 2px !important;
 }}
 
-/* Primary Brand CTAs */
-.btn-primary,
-.btn-danger,
-.YouPHPFlix2 .btn-play,
+/* Scoped Cinema Play CTAs (preserves semantic btn-danger / admin button styling) */
+.flix-hero .playBtn,
+#carouselRows .playBtn,
 .brand-cta-primary {{
     background-color: var(--brand-primary) !important;
     border-color: var(--brand-primary) !important;
@@ -301,31 +337,31 @@ input:focus-visible,
     transition: transform 160ms ease, box-shadow 160ms ease;
 }}
 
-.btn-primary:hover,
-.btn-primary:focus,
-.YouPHPFlix2 .btn-play:hover,
+.flix-hero .playBtn:hover,
+.flix-hero .playBtn:focus,
+#carouselRows .playBtn:hover,
 .brand-cta-primary:hover {{
     transform: scale(1.05);
     box-shadow: 0 0 0 3px var(--brand-accent);
 }}
 
-/* Continue Watching Progress Bars */
-.progress,
-.progressVideo,
-.YouPHPFlix2 .progress {{
+/* Scoped Continue Watching Progress Bars (does NOT crush /mvideos upload/disk progress bars) */
+.flix-carousel .progress,
+.thumbsImage .progress,
+.progressVideo {{
     background-color: rgba(255, 255, 255, 0.22) !important;
     height: 5px !important;
     border-radius: 999px !important;
     overflow: hidden;
 }}
 
-.progress-bar,
-.progressVideo .progress-bar,
-.YouPHPFlix2 .progress-bar {{
+.flix-carousel .progress-bar,
+.thumbsImage .progress-bar,
+.progressVideo .progress-bar {{
     background: linear-gradient(90deg, var(--brand-primary) 0%, var(--brand-accent) 100%) !important;
 }}
 
-/* Translator / Narrator Corner Pill Badge (CustomPlatform Plugin) */
+/* Translator / Narrator Pill Badges (CustomPlatform Plugin) */
 .custom-platform-translator-badge,
 .translator-badge {{
     display: inline-flex;
@@ -387,24 +423,26 @@ def main() -> int:
     primary_cfg = str(brand.get("primary_hex", "AUTO")).strip().upper()
     accent_cfg = str(brand.get("accent_hex", "AUTO")).strip().upper()
 
-    logo_path = repo_root / logo_rel
-    if not logo_path.exists():
-        sys.stderr.write(f"ERROR: Logo file not found at {logo_path}\n")
+    logo_path = (repo_root / logo_rel).resolve()
+    if not logo_path.is_relative_to(repo_root) or not logo_path.exists():
+        sys.stderr.write(f"ERROR: Invalid or missing logo file: {logo_rel}\n")
         return 1
 
-    logo = Image.open(logo_path).convert("RGBA")
-    auto_primary, auto_accent = extract_colors_from_logo(logo, bg_hex)
+    raw_logo = Image.open(logo_path).convert("RGBA")
+    auto_primary, auto_accent = extract_colors_from_logo(raw_logo, bg_hex)
     primary_hex = auto_primary if primary_cfg == "AUTO" else normalize_hex(primary_cfg, auto_primary)
     accent_hex = auto_accent if accent_cfg == "AUTO" else normalize_hex(accent_cfg, auto_accent)
+
+    trimmed = trim_logo(raw_logo)
 
     brand_img_dir = repo_root / "view" / "img" / "brand"
     brand_img_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Generate PWA & web icons
-    icon_512 = make_square_icon(logo, 512, bg_hex, primary_hex)
-    icon_192 = make_square_icon(logo, 192, bg_hex, primary_hex)
-    apple_icon = make_square_icon(logo, 180, bg_hex, primary_hex)
-    favicon_src = make_square_icon(logo, 64, bg_hex, primary_hex)
+    icon_512 = make_square_icon(trimmed, 512, bg_hex, primary_hex)
+    icon_192 = make_square_icon(trimmed, 192, bg_hex, primary_hex)
+    apple_icon = make_square_icon(trimmed, 180, bg_hex, primary_hex)
+    favicon_src = make_square_icon(trimmed, 64, bg_hex, primary_hex)
 
     icon_512.save(brand_img_dir / "icon-512.png", "PNG")
     icon_192.save(brand_img_dir / "icon-192.png", "PNG")
@@ -420,18 +458,16 @@ def main() -> int:
         sizes=[(16, 16), (32, 32), (48, 48)],
     )
 
-    # 2. Generate resized navbar & splash logos
-    rgba_trimmed = logo.convert("RGBA")
-    bbox = rgba_trimmed.getbbox()
-    if bbox:
-        rgba_trimmed = rgba_trimmed.crop(bbox)
-
-    nav_h = 64
-    nav_w = max(1, int(round(rgba_trimmed.width * (nav_h / rgba_trimmed.height))))
-    rgba_trimmed.resize((nav_w, nav_h), Image.Resampling.LANCZOS).save(
+    # 2. Generate crisp retina navbar logo (96px tall), small emblem (64x64), and splash (512x512)
+    nav_h = 96
+    nav_w = max(1, int(round(trimmed.width * (nav_h / trimmed.height))))
+    trimmed.resize((nav_w, nav_h), Image.Resampling.LANCZOS).save(
         brand_img_dir / "logo-navbar.png", "PNG"
     )
-    trim_and_fit(logo, 512, 512, max_ratio=0.86).save(
+    fit_centered(trimmed, 64, 64, max_ratio=0.90).save(
+        brand_img_dir / "logo-small.png", "PNG"
+    )
+    fit_centered(trimmed, 512, 512, max_ratio=0.86).save(
         brand_img_dir / "logo-splash.png", "PNG"
     )
 
@@ -440,7 +476,7 @@ def main() -> int:
     manifest = {
         "name": app_name,
         "short_name": short_name,
-        "description": f"{app_name} — Cinema & Agasobanuye Streaming",
+        "description": f"{app_name} — Cinema & Streaming Platform",
         "start_url": "/",
         "display": "standalone",
         "orientation": "any",
@@ -472,7 +508,7 @@ def main() -> int:
         generate_css(app_name, primary_hex, accent_hex, bg_hex), encoding="utf-8"
     )
 
-    # 5. Write resolved tokens JSON for PHP helpers (zero hardcoded hex/name in PHP)
+    # 5. Write resolved tokens JSON for PHP helpers
     resolved = {
         "app_name": app_name,
         "domain": domain,
@@ -486,11 +522,11 @@ def main() -> int:
 
     print(f"[brand] App Name      : {app_name}")
     print(f"[brand] Domain        : {domain}")
-    print(f"[brand] Logo Source   : {logo_path}")
+    print(f"[brand] Logo Source   : {logo_path} (trimmed={trimmed.width}x{trimmed.height})")
     print(f"[brand] Background    : {bg_hex}")
     print(f"[brand] Primary Color : {primary_hex} (config={primary_cfg})")
     print(f"[brand] Accent Color  : {accent_hex} (config={accent_cfg})")
-    print("[brand] Generated PWA icons, navbar/splash logos, manifest.json, and view/css/brand-theme.css.")
+    print("[brand] Generated PWA icons, retina logo-navbar.png, logo-small.png, manifest.json, and view/css/brand-theme.css.")
     return 0
 
 

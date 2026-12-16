@@ -1,7 +1,7 @@
 {
   "name": "Queue Movies",
   "short_name": "Queue Movies",
-  "description": "Queue Movies \u2014 Cinema & Agasobanuye Streaming",
+  "description": "Queue Movies \u2014 Cinema & Streaming Platform",
   "start_url": "/",
   "display": "standalone",
   "orientation": "any",

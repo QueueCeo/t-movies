@@ -1,26 +1,40 @@
-FROM php:8.2-fpm-bookworm
+FROM php:8.2-apache-bookworm
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    nginx \
-    supervisor \
+COPY --from=mlocati/php-extension-installer:2 /usr/bin/install-php-extensions /usr/local/bin/
+
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=5 update \
+    && (apt-cache show ffmpeg >/dev/null 2>&1 || (sed -i 's|https://deb.debian.org|http://ftp.de.debian.org|g' /etc/apt/sources.list.d/debian.sources && apt-get -o Acquire::Retries=5 update)) \
+    && apt-get install -y --no-install-recommends \
+    curl \
     ffmpeg \
-    libfreetype6-dev \
-    libjpeg62-turbo-dev \
-    libpng-dev \
-    libwebp-dev \
-    libzip-dev \
-    libicu-dev \
-    libonig-dev \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
-    && docker-php-ext-install -j"$(nproc)" mysqli pdo_mysql gd zip intl mbstring opcache \
+    imagemagick \
+    libimage-exiftool-perl \
+    unzip \
+    ca-certificates \
+    mariadb-client \
+    && install-php-extensions mysqli pdo_mysql gd zip intl opcache exif bcmath sockets pcntl \
+    && a2enmod rewrite headers expires deflate remoteip \
     && rm -rf /var/lib/apt/lists/*
 
-COPY deploy/nginx-web.conf /etc/nginx/sites-available/default
+# Production-hardened PHP upload & runtime settings for movie uploads and HLS management
+RUN printf "file_uploads = On\nupload_max_filesize = 10G\npost_max_size = 10G\nmax_execution_time = 7200\nmax_input_time = 7200\nmemory_limit = 512M\nexpose_php = Off\ndisplay_errors = Off\nlog_errors = On\nerror_log = /proc/self/fd/2\nopcache.enable = 1\nopcache.memory_consumption = 256\nopcache.max_accelerated_files = 20000\nopcache.validate_timestamps = 1\nopcache.revalidate_freq = 2\n" \
+    > /usr/local/etc/php/conf.d/99-avideo.ini
+
+COPY deploy/apache-web.conf /etc/apache2/sites-available/000-default.conf
+COPY deploy/docker-entrypoint-web.sh /usr/local/bin/docker-entrypoint-web.sh
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint-web.sh && chmod +x /usr/local/bin/docker-entrypoint-web.sh
+
 WORKDIR /var/www/html
 COPY . /var/www/html
 
-RUN chown -R www-data:www-data /var/www/html/cache /var/www/html/view/img/brand \
-    && printf "[supervisord]\nnodaemon=true\n\n[program:php-fpm]\ncommand=/usr/local/sbin/php-fpm -F\nautorestart=true\n\n[program:nginx]\ncommand=/usr/sbin/nginx -g 'daemon off;'\nautorestart=true\n" > /etc/supervisor/conf.d/avideo.conf
+RUN mkdir -p /var/www/html/cache /var/www/html/videos/userPhoto /var/www/html/view/img/brand /var/www/tmp \
+    /var/www/html/vendor/ezyang/htmlpurifier/library/HTMLPurifier/DefinitionCache/Serializer \
+    && chown -R www-data:www-data /var/www/html/cache /var/www/html/videos /var/www/html/view/img/brand /var/www/tmp \
+    /var/www/html/vendor/ezyang/htmlpurifier/library/HTMLPurifier/DefinitionCache/Serializer
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1/ | grep -vq "mod rewrite" || exit 1
 
 EXPOSE 80
-CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/supervisord.conf"]
+CMD ["/usr/local/bin/docker-entrypoint-web.sh"]

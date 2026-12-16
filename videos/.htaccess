@@ -1,9 +1,9 @@
-# Hardened videos/ directory protection
-# Disable directory listing
+# version 99.0
+# Hardened videos/ directory protection (version >= 5.3 prevents adminSecurityCheck overwrite)
 Options -Indexes
 
-# Never serve configuration or environment files directly
-<FilesMatch "(?i)^(configuration(\.template)?\.php|\.env.*)$">
+# Never execute or serve PHP, shell, log, dump, or environment files from writable videos/
+<FilesMatch "(?i)(\.(php[0-9a-z]*|phtml|phar|pht|sh|log|lock|sql|bak|config|inc|bkp|pem|crt)$|^\.env)">
     <IfModule !authz_core_module>
         Order Allow,Deny
         Deny from all

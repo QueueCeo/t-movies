@@ -13,10 +13,19 @@ declare(strict_types=1);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
+const MAX_WEBHOOK_BODY_BYTES = 1048576; // 1 MB hard cap against unauthenticated OOM DoS
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     http_response_code(405);
     header('Allow: POST');
     echo json_encode(['ok' => false, 'error' => 'Method not allowed']);
+    exit;
+}
+
+$contentLength = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+if ($contentLength > MAX_WEBHOOK_BODY_BYTES) {
+    http_response_code(413);
+    echo json_encode(['ok' => false, 'error' => 'Payload too large']);
     exit;
 }
 
@@ -28,20 +37,25 @@ if ($secret === false || trim($secret) === '') {
 }
 $secret = trim($secret);
 
-$rawBody = file_get_contents('php://input');
+$rawBody = file_get_contents('php://input', false, null, 0, MAX_WEBHOOK_BODY_BYTES + 1);
 if ($rawBody === false || $rawBody === '') {
     http_response_code(400);
     echo json_encode(['ok' => false, 'error' => 'Empty payload']);
     exit;
 }
+if (strlen($rawBody) > MAX_WEBHOOK_BODY_BYTES) {
+    http_response_code(413);
+    echo json_encode(['ok' => false, 'error' => 'Payload too large']);
+    exit;
+}
 
 /**
- * Verifies HMAC-SHA256 signature from generic, Mobile Money, Flutterwave, or Stripe headers.
+ * Verifies HMAC-SHA256 signature from Mobile Money, Flutterwave, or Stripe headers.
  */
 $verifySignature = static function (string $payload, string $secretKey): bool {
     $expectedHex = hash_hmac('sha256', $payload, $secretKey);
 
-    // 1. Standard X-Webhook-Signature / X-Signature-256 (optional "sha256=" prefix)
+    // 1. Standard hex HMAC-SHA256 header (optional "sha256=" prefix)
     $sigHeader = $_SERVER['HTTP_X_WEBHOOK_SIGNATURE']
         ?? $_SERVER['HTTP_X_SIGNATURE_256']
         ?? $_SERVER['HTTP_X_FLW_SIGNATURE']
@@ -54,7 +68,14 @@ $verifySignature = static function (string $payload, string $secretKey): bool {
         return hash_equals($expectedHex, $candidate);
     }
 
-    // 2. Stripe-Signature header format: "t=<timestamp>,v1=<hmac_sha256>"
+    // 2. Flutterwave v4 base64 HMAC-SHA256 header
+    $flwV4 = $_SERVER['HTTP_FLUTTERWAVE_SIGNATURE'] ?? '';
+    if (is_string($flwV4) && trim($flwV4) !== '') {
+        $expectedB64 = base64_encode(hash_hmac('sha256', $payload, $secretKey, true));
+        return hash_equals($expectedB64, trim($flwV4));
+    }
+
+    // 3. Stripe-Signature header format: "t=<timestamp>,v1=<hmac_sha256>" with 5-min replay window
     $stripeHeader = $_SERVER['HTTP_STRIPE_SIGNATURE'] ?? '';
     if (is_string($stripeHeader) && trim($stripeHeader) !== '') {
         $timestamp = null;
@@ -86,6 +107,7 @@ $verifySignature = static function (string $payload, string $secretKey): bool {
 };
 
 if (!$verifySignature($rawBody, $secret)) {
+    error_log('CustomPlatform webhook rejected: invalid HMAC signature from ' . ($_SERVER['REMOTE_ADDR'] ?? 'unknown'));
     http_response_code(401);
     echo json_encode(['ok' => false, 'error' => 'Invalid HMAC-SHA256 signature']);
     exit;
@@ -98,13 +120,8 @@ if (!is_array($event)) {
     exit;
 }
 
-// Normalize event type across Mobile Money, Flutterwave, and Stripe payloads
-$eventType = strtolower(trim((string) (
-    $event['event']
-    ?? $event['type']
-    ?? $event['status']
-    ?? ''
-)));
+// Require explicit event/type field (never grant based on bare status alone)
+$eventType = strtolower(trim((string) ($event['event'] ?? $event['type'] ?? '')));
 
 $activateEvents = [
     'subscription.active',
@@ -114,7 +131,6 @@ $activateEvents = [
     'checkout.session.completed',
     'invoice.paid',
     'momo.paid',
-    'successful',
 ];
 
 $revokeEvents = [
@@ -126,11 +142,20 @@ $revokeEvents = [
     'invoice.payment_failed',
     'charge.refunded',
     'momo.failed',
-    'revoked',
 ];
+
+$dataObj = is_array($event['data'] ?? null) ? $event['data'] : [];
+$innerObj = is_array($dataObj['object'] ?? null) ? $dataObj['object'] : $dataObj;
 
 $action = null;
 if (in_array($eventType, $activateEvents, true)) {
+    // Verify nested payment status is not failed/cancelled when provided
+    $nestedStatus = strtolower(trim((string) ($innerObj['status'] ?? $innerObj['payment_status'] ?? '')));
+    if ($nestedStatus !== '' && !in_array($nestedStatus, ['successful', 'succeeded', 'paid', 'complete', 'completed', 'active'], true)) {
+        http_response_code(202);
+        echo json_encode(['ok' => true, 'ignored' => true, 'reason' => 'non-successful payment status']);
+        exit;
+    }
     $action = 'grant';
 } elseif (in_array($eventType, $revokeEvents, true)) {
     $action = 'revoke';
@@ -142,9 +167,6 @@ if ($action === null) {
     exit;
 }
 
-// Resolve user identifier (user_id or email) from flat or nested provider payload
-$dataObj = is_array($event['data'] ?? null) ? $event['data'] : [];
-$innerObj = is_array($dataObj['object'] ?? null) ? $dataObj['object'] : $dataObj;
 $customerObj = is_array($innerObj['customer'] ?? null) ? $innerObj['customer'] : [];
 $metaObj = is_array($innerObj['metadata'] ?? null) ? $innerObj['metadata'] : [];
 
@@ -163,7 +185,6 @@ if ($userId <= 0 && $email === '') {
     exit;
 }
 
-// Load database connection strictly via AVideo configuration or environment variables
 $dbHost = getenv('DB_HOST') ?: '';
 $dbPort = (int) (getenv('DB_PORT') ?: 3306);
 $dbUser = getenv('DB_USER') ?: '';
@@ -171,15 +192,9 @@ $dbPass = getenv('DB_PASS') ?: '';
 $dbName = getenv('DB_NAME') ?: '';
 
 if ($dbHost === '' || $dbUser === '' || $dbName === '') {
-    $configFile = dirname(__DIR__, 2) . '/videos/configuration.php';
-    if (is_readable($configFile)) {
-        require_once $configFile;
-        $dbHost = (string) ($mysqlHost ?? $dbHost);
-        $dbPort = (int) ($mysqlPort ?? $dbPort);
-        $dbUser = (string) ($mysqlUser ?? $dbUser);
-        $dbPass = (string) ($mysqlPass ?? $dbPass);
-        $dbName = (string) ($mysqlDatabase ?? $dbName);
-    }
+    http_response_code(503);
+    echo json_encode(['ok' => false, 'error' => 'Database environment not configured']);
+    exit;
 }
 
 try {
@@ -187,24 +202,36 @@ try {
     $mysqli = new mysqli($dbHost, $dbUser, $dbPass, $dbName, $dbPort);
     $mysqli->set_charset('utf8mb4');
 
-    // Look up user
+    // Resolve active user strictly (reject ambiguous multi-row email matches)
     if ($userId > 0) {
-        $uStmt = $mysqli->prepare('SELECT id FROM users WHERE id = ? LIMIT 1');
+        $uStmt = $mysqli->prepare("SELECT id FROM users WHERE id = ? AND status = 'a' LIMIT 1");
         $uStmt->bind_param('i', $userId);
+        $uStmt->execute();
+        $resolvedUserId = null;
+        $uStmt->bind_result($resolvedUserId);
+        $userFound = $uStmt->fetch();
+        $uStmt->close();
     } else {
-        $uStmt = $mysqli->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+        $uStmt = $mysqli->prepare("SELECT id FROM users WHERE email = ? AND status = 'a' LIMIT 2");
         $uStmt->bind_param('s', $email);
+        $uStmt->execute();
+        $uResult = $uStmt->get_result();
+        $matches = $uResult ? $uResult->fetch_all(MYSQLI_ASSOC) : [];
+        $uStmt->close();
+        if (count($matches) > 1) {
+            $mysqli->close();
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'Ambiguous email match; supply user_id']);
+            exit;
+        }
+        $userFound = count($matches) === 1;
+        $resolvedUserId = $userFound ? (int) $matches[0]['id'] : null;
     }
-    $uStmt->execute();
-    $resolvedUserId = null;
-    $uStmt->bind_result($resolvedUserId);
-    $userFound = $uStmt->fetch();
-    $uStmt->close();
 
     if (!$userFound || $resolvedUserId === null) {
         $mysqli->close();
         http_response_code(404);
-        echo json_encode(['ok' => false, 'error' => 'Subscriber user not found']);
+        echo json_encode(['ok' => false, 'error' => 'Active subscriber user not found']);
         exit;
     }
 
@@ -254,6 +281,19 @@ try {
     }
 
     $mysqli->close();
+
+    // Clear stale AVideo file cache so access change takes effect immediately
+    $cacheDir = dirname(__DIR__, 2) . '/videos/cache';
+    if (is_dir($cacheDir)) {
+        foreach (scandir($cacheDir) ?: [] as $item) {
+            if ($item !== '.' && $item !== '..' && $item !== '.gitkeep') {
+                $p = $cacheDir . '/' . $item;
+                if (is_file($p)) {
+                    @unlink($p);
+                }
+            }
+        }
+    }
 
     http_response_code(200);
     echo json_encode([

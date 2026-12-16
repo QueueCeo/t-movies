@@ -55,21 +55,10 @@ jobs:
       - name: PHP syntax lint on custom and modified PHP files
         shell: bash
         run: |
-          FILES=(
-            videos/configuration.template.php
-            scripts/configure_avideo.php
-            plugin/CustomPlatform/CustomPlatform.php
-            plugin/CustomPlatform/webhook.php
-            view/include/head.php
-          )
-          for f in "${FILES[@]}"; do
-            if [ -f "$f" ]; then
-              php -l "$f"
-            else
-              echo "ERROR: Expected PHP file missing: $f" >&2
-              exit 1
-            fi
-          done
+          find plugin/CustomPlatform scripts -type f -name '*.php' -print0 | xargs -0 -n1 php -l
+          php -l videos/configuration.template.php
+          php -l view/include/head.php
+          php -l view/managerVideos_body.php
 
       - name: Composer dependency security audit
         shell: bash
@@ -78,11 +67,11 @@ jobs:
             composer audit --no-interaction || echo "::warning::Composer audit reported upstream advisories; review composer.lock."
           fi
 
-      - name: Semgrep SAST on plugin/CustomPlatform/ and scripts/
+      - name: Semgrep SAST on plugin/CustomPlatform/, scripts/, and config template
         shell: bash
         run: |
           python3 -m pip install --upgrade pip semgrep
-          semgrep --config p/php --config p/security-audit --error plugin/CustomPlatform/ scripts/
+          semgrep --config p/php --config p/security-audit --error plugin/CustomPlatform/ scripts/ videos/configuration.template.php
 
   brand-build-check:
     name: Brand Asset & Theme Build Verification

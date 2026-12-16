@@ -131,8 +131,9 @@ Options All -Indexes
 </IfModule>
 # END Caching
 <IfModule mod_rewrite.c>
-    # Block direct unauthenticated downloads of raw MP4 files under videos/
-    RewriteRule ^videos/.*\.(mp4|mov|mkv|avi)$ - [F,NC,L]
+    RewriteEngine on
+    # Block direct unauthenticated downloads of raw video files under videos/
+    RewriteRule ^videos/.*\.(mp4|mov|mkv|avi|webm|flv)$ - [F,NC,L]
 
     RewriteCond %{HTTPS} =on
     RewriteRule ^(.*)$ - [env=proto:https]

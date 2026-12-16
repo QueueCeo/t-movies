@@ -1,0 +1,6 @@
+{
+  "name": "CustomPlatform",
+  "version": "1.0.0",
+  "uuid": "c9a4e7b1-54f2-4a91-9e1d-7b82f3c10a44",
+  "description": "Subscription access control, HMAC-SHA256 payment webhook, and Translator / Narrator badges."
+}

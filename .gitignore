@@ -2,6 +2,9 @@
 deploy/.env
 videos/configuration.php
 *.sql
+!install/database.sql
+!updatedb/*.sql
+!plugin/**/install/*.sql
 *.sqlite
 videos/*
 !videos/.gitkeep

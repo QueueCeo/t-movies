@@ -4,7 +4,8 @@
  * Do not hardcode brand colors here manually; edit brand.json and re-run apply_brand.py.
  */
 
-:root {
+:root,
+.flickity-area {
     --brand-primary: #E43425;
     --brand-accent: #54D2F2;
     --brand-bg: #0B0F17;
@@ -12,81 +13,74 @@
     --brand-surface-elevated: #253045;
     --brand-text: #F8FAFC;
     --brand-text-muted: #94A3B8;
+    --flix-surface: var(--brand-bg);
+    --flix-text: var(--brand-text);
 }
 
 html,
-body,
-body.dark,
-#mainContainer,
-.YouPHPFlix2,
-.container-fluid,
-.panel,
-.panel-default,
-.panel-body,
-.list-group-item,
-.modal-content {
-    background-color: var(--brand-bg) !important;
-    color: var(--brand-text) !important;
+body {
+    background-color: var(--brand-bg);
+    color: var(--brand-text);
 }
 
-/* Top Navbar & Branded Logo */
-.navbar,
-.navbar-default,
-#mainNavBar {
-    background: linear-gradient(180deg, rgba(11, 15, 23, 0.98) 0%, rgba(11, 15, 23, 0.86) 100%) !important;
+/* Top Navbar & Crisp Retina Brand Logo */
+#mainNavBar,
+.navbar-fixed-top,
+.navbar-default {
+    background: linear-gradient(180deg, rgba(11, 15, 23, 0.98) 0%, rgba(11, 15, 23, 0.88) 100%) !important;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
     backdrop-filter: blur(10px);
 }
 
-.navbar-brand img,
-#mainNavBar .navbar-brand img {
-    max-height: 40px !important;
+#mainNavBar #mainNavbarLogo img,
+#mainNavBar .navbar-brand img,
+.navbar-brand img {
+    max-height: 44px !important;
+    height: auto !important;
     width: auto !important;
+    max-width: 100%;
     object-fit: contain;
 }
 
-/* Hero Spotlight Banner (YouPHPFlix2) */
-.YouPHPFlix2 .poster,
-.YouPHPFlix2 #bigVideo,
-.YouPHPFlix2 .bigVideoContainer {
-    background-color: var(--brand-surface) !important;
+/* YouPHPFlix2 Dark Cinema Canvas & Hero Spotlight */
+#mainContainer.flickity-area,
+.flix-catalog {
+    background-color: var(--brand-bg) !important;
+    color: var(--brand-text) !important;
+}
+
+.flix-hero,
+#bigVideo {
+    background-color: var(--brand-surface);
     border-radius: 14px;
     overflow: hidden;
     position: relative;
 }
 
-.YouPHPFlix2 .poster::after,
-.YouPHPFlix2 #bigVideo::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, rgba(11, 15, 23, 0.92) 0%, rgba(11, 15, 23, 0.50) 50%, transparent 100%),
-                linear-gradient(0deg, var(--brand-bg) 0%, transparent 45%);
-    pointer-events: none;
+.flix-hero .posterDetails,
+#bigVideo .posterDetails {
+    position: relative;
+    z-index: 2;
 }
 
-/* Poster Cards: 1.05x Smooth Hover/Focus Zoom + High-Contrast Accent Focus Ring */
-.YouPHPFlix2 .thumbsImage,
-.YouPHPFlix2 .carousel-cell,
-.galleryVideo,
+/* Poster Cards: Smooth 1.05x Hover/Focus Zoom + High-Contrast Accent Focus Ring */
+.flix-carousel .thumbsImage,
+.galleryVideo .thumbsImage,
 .videosDetails .thumbsImage,
 .brand-poster-card {
     position: relative;
     border-radius: 10px !important;
-    overflow: hidden;
-    background-color: var(--brand-surface) !important;
+    background-color: var(--brand-surface);
     transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
                 box-shadow 200ms ease,
                 border-color 200ms ease !important;
     border: 2px solid transparent;
 }
 
-.YouPHPFlix2 .thumbsImage:hover,
-.YouPHPFlix2 .thumbsImage:focus-within,
-.YouPHPFlix2 .carousel-cell:hover,
-.YouPHPFlix2 .carousel-cell:focus-within,
-.galleryVideo:hover,
-.galleryVideo:focus-within,
+.flix-carousel .thumbsImage:hover,
+.flix-carousel .thumbsImage:focus-within,
+.galleryVideo .thumbsImage:hover,
+.galleryVideo .thumbsImage:focus-within,
 .brand-poster-card:hover,
 .brand-poster-card:focus-within {
     transform: scale(1.05) !important;
@@ -104,10 +98,9 @@ input:focus-visible,
     outline-offset: 2px !important;
 }
 
-/* Primary Brand CTAs */
-.btn-primary,
-.btn-danger,
-.YouPHPFlix2 .btn-play,
+/* Scoped Cinema Play CTAs (preserves semantic btn-danger / admin button styling) */
+.flix-hero .playBtn,
+#carouselRows .playBtn,
 .brand-cta-primary {
     background-color: var(--brand-primary) !important;
     border-color: var(--brand-primary) !important;
@@ -117,31 +110,31 @@ input:focus-visible,
     transition: transform 160ms ease, box-shadow 160ms ease;
 }
 
-.btn-primary:hover,
-.btn-primary:focus,
-.YouPHPFlix2 .btn-play:hover,
+.flix-hero .playBtn:hover,
+.flix-hero .playBtn:focus,
+#carouselRows .playBtn:hover,
 .brand-cta-primary:hover {
     transform: scale(1.05);
     box-shadow: 0 0 0 3px var(--brand-accent);
 }
 
-/* Continue Watching Progress Bars */
-.progress,
-.progressVideo,
-.YouPHPFlix2 .progress {
+/* Scoped Continue Watching Progress Bars (does NOT crush /mvideos upload/disk progress bars) */
+.flix-carousel .progress,
+.thumbsImage .progress,
+.progressVideo {
     background-color: rgba(255, 255, 255, 0.22) !important;
     height: 5px !important;
     border-radius: 999px !important;
     overflow: hidden;
 }
 
-.progress-bar,
-.progressVideo .progress-bar,
-.YouPHPFlix2 .progress-bar {
+.flix-carousel .progress-bar,
+.thumbsImage .progress-bar,
+.progressVideo .progress-bar {
     background: linear-gradient(90deg, var(--brand-primary) 0%, var(--brand-accent) 100%) !important;
 }
 
-/* Translator / Narrator Corner Pill Badge (CustomPlatform Plugin) */
+/* Translator / Narrator Pill Badges (CustomPlatform Plugin) */
 .custom-platform-translator-badge,
 .translator-badge {
     display: inline-flex;
