@@ -48,5 +48,14 @@ $mysqlUser = $avideoRequiredEnv('DB_USER');
 $mysqlPass = $avideoRequiredEnv('DB_PASS');
 $mysqlDatabase = $avideoRequiredEnv('DB_NAME');
 
+// Enforce hardened session cookie attributes (HttpOnly, SameSite=Lax, Secure on HTTPS)
+if (PHP_SAPI !== 'cli' && !headers_sent()) {
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
+    @ini_set('session.cookie_httponly', '1');
+    @ini_set('session.cookie_samesite', 'Lax');
+    @ini_set('session.cookie_secure', $isHttps ? '1' : '0');
+}
+
 // Do not change the bootstrap below.
 require_once $global['systemRootPath'] . 'objects/include_config.php';

@@ -8,7 +8,13 @@ services:
       - ../videos:/var/www/html/videos
       - ../brand.json:/var/www/html/brand.json:ro
       - ../manifest.json:/var/www/html/manifest.json:ro
+      - ../.htaccess:/var/www/html/.htaccess:ro
+      - ./apache-web.conf:/etc/apache2/sites-available/000-default.conf:ro
+      - ../view/include/head.php:/var/www/html/view/include/head.php:ro
+      - ../view/managerVideos_body.php:/var/www/html/view/managerVideos_body.php:ro
       - ../view/css/brand-theme.css:/var/www/html/view/css/brand-theme.css:ro
+      - ../view/js/netflix-ui.js:/var/www/html/view/js/netflix-ui.js:ro
+      - ../view/js/netflix-player.js:/var/www/html/view/js/netflix-player.js:ro
       - ../view/img/brand:/var/www/html/view/img/brand:ro
       - ../plugin/CustomPlatform:/var/www/html/plugin/CustomPlatform:ro
       - ../scripts:/var/www/html/scripts:ro
