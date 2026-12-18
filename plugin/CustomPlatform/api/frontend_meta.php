@@ -38,6 +38,7 @@ try {
 
     $isAdmin = class_exists('User') && User::isLogged() && User::isAdmin();
     $sysRoot = rtrim((string) ($global['systemRootPath'] ?? dirname(__DIR__, 3) . '/'), '/\\') . DIRECTORY_SEPARATOR;
+    $videosDir = $sysRoot . 'videos';
     $rootUrl = rtrim((string) ($global['webSiteRootURL'] ?? '/'), '/') . '/';
 
     $sql = "SELECT v.id, v.title, v.clean_title, v.description, v.duration, v.duration_in_seconds, "
@@ -77,15 +78,15 @@ try {
     $year = preg_match('/^(\d{4})/', $created, $ym) ? (int) $ym[1] : (int) date('Y');
     $duration = trim((string) ($row['duration'] ?? ''));
     $cleanTitle = trim((string) ($row['clean_title'] ?? ''));
-    $fn = trim((string) ($row['filename'] ?? ''));
+    $fn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($row['filename'] ?? ''));
 
-    $backdrop = ($fn !== '' && file_exists($sysRoot . "videos/{$fn}/{$fn}.jpg"))
+    $backdrop = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}.jpg"))
         ? ($rootUrl . "videos/{$fn}/{$fn}.jpg")
         : '';
-    $poster = ($fn !== '' && file_exists($sysRoot . "videos/{$fn}/{$fn}_portrait.jpg"))
+    $poster = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}_portrait.jpg"))
         ? ($rootUrl . "videos/{$fn}/{$fn}_portrait.jpg")
         : $backdrop;
-    $streamUrl = ($fn !== '' && file_exists($sysRoot . "videos/{$fn}/index.m3u8"))
+    $streamUrl = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, 'index.m3u8'))
         ? ($rootUrl . "videos/{$fn}/index.m3u8")
         : '';
 
@@ -109,11 +110,11 @@ try {
                 if ($rTrans === '') {
                     $rTrans = CustomPlatform::extractTranslatorFromVideo(['title' => $rTitle, 'description' => $rDesc]) ?? '';
                 }
-                $rFn = trim((string) ($r['filename'] ?? ''));
-                $rBackdrop = ($rFn !== '' && file_exists($sysRoot . "videos/{$rFn}/{$rFn}.jpg"))
+                $rFn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($r['filename'] ?? ''));
+                $rBackdrop = ($rFn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $rFn, "{$rFn}.jpg"))
                     ? ($rootUrl . "videos/{$rFn}/{$rFn}.jpg")
                     : '';
-                $rStream = ($rFn !== '' && file_exists($sysRoot . "videos/{$rFn}/index.m3u8"))
+                $rStream = ($rFn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $rFn, 'index.m3u8'))
                     ? ($rootUrl . "videos/{$rFn}/index.m3u8")
                     : '';
                 $rYear = preg_match('/^(\d{4})/', (string) ($r['created'] ?? ''), $rym) ? (int) $rym[1] : $year;
@@ -164,11 +165,11 @@ try {
         $num = 1;
         if ($epRes) {
             while ($ep = sqlDAL::fetchAssoc($epRes)) {
-                $epFn = trim((string) ($ep['filename'] ?? ''));
-                $epStream = ($epFn !== '' && file_exists($sysRoot . "videos/{$epFn}/index.m3u8"))
+                $epFn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($ep['filename'] ?? ''));
+                $epStream = ($epFn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $epFn, 'index.m3u8'))
                     ? ($rootUrl . "videos/{$epFn}/index.m3u8")
                     : '';
-                $epThumb = ($epFn !== '' && file_exists($sysRoot . "videos/{$epFn}/{$epFn}.jpg"))
+                $epThumb = ($epFn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $epFn, "{$epFn}.jpg"))
                     ? ($rootUrl . "videos/{$epFn}/{$epFn}.jpg")
                     : '';
                 $episodes[] = [

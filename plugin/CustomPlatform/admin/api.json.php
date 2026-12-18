@@ -246,8 +246,8 @@ try {
                 $items = [];
                 if ($res) {
                     while ($row = sqlDAL::fetchAssoc($res)) {
-                        $fn = trim((string) ($row['filename'] ?? ''));
-                        $thumb = ($fn !== '' && file_exists($videosDir . DIRECTORY_SEPARATOR . $fn . DIRECTORY_SEPARATOR . $fn . '.jpg'))
+                        $fn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($row['filename'] ?? ''));
+                        $thumb = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}.jpg"))
                             ? ($rootUrl . 'videos/' . rawurlencode($fn) . '/' . rawurlencode($fn . '.jpg'))
                             : '';
                         $items[] = [
@@ -416,11 +416,17 @@ try {
                 if ($filename === '') {
                     $filename = 'qm_' . date('Ymd_His') . '_' . bin2hex(random_bytes(5));
                 }
-                if (!preg_match('/^[a-zA-Z0-9_-]{3,80}$/', $filename)) {
+                $filename = CustomPlatformVideoMeta::sanitizeMediaKey($filename);
+                if ($filename === '' || strlen($filename) < 3) {
                     throw new Exception('Invalid internal media identifier');
                 }
 
-                $targetDir = $videosDir . DIRECTORY_SEPARATOR . $filename;
+                $videosReal = realpath($videosDir);
+                if ($videosReal === false) {
+                    throw new Exception('Videos storage directory unavailable');
+                }
+                $targetDir = $videosReal . DIRECTORY_SEPARATOR . $filename;
+                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- $filename strictly allowlisted via sanitizeMediaKey() inside realpath($videosDir)
                 if (!is_dir($targetDir)) {
                     @mkdir($targetDir, 0775, true);
                 }

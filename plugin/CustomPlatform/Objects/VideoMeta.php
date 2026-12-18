@@ -180,6 +180,40 @@ class CustomPlatformVideoMeta
         return ($rank >= 1 && $rank <= 10) ? $rank : null;
     }
 
+    /**
+     * Strictly validates a video media directory key (alphanumeric, underscore, hyphen only)
+     * so untrusted path traversal or PHP stream wrappers (http://, phar://) can never reach filesystem calls.
+     */
+    public static function sanitizeMediaKey(string $raw): string
+    {
+        $clean = basename(trim($raw));
+        if ($clean === '' || !preg_match('/^[a-zA-Z0-9_-]{1,80}$/', $clean)) {
+            return '';
+        }
+        return $clean;
+    }
+
+    /**
+     * Checks whether a media file exists strictly inside $videosDir/<safeKey>/<safeFile>
+     * using basename() + regex allowlist + realpath() containment.
+     */
+    public static function safeMediaFileExists(string $videosDir, string $mediaKey, string $relativeFile): bool
+    {
+        $safeKey = self::sanitizeMediaKey($mediaKey);
+        $safeFile = basename(trim($relativeFile));
+        if ($safeKey === '' || $safeFile === '' || !preg_match('/^[a-zA-Z0-9_.-]{1,120}$/', $safeFile)) {
+            return false;
+        }
+        $rootReal = realpath($videosDir);
+        if ($rootReal === false) {
+            return false;
+        }
+        $candidate = realpath($rootReal . DIRECTORY_SEPARATOR . $safeKey . DIRECTORY_SEPARATOR . $safeFile);
+        return $candidate !== false
+            && str_starts_with($candidate, $rootReal . DIRECTORY_SEPARATOR)
+            && is_file($candidate);
+    }
+
     public static function isSubscriptionExpired(int $userId): bool
     {
         if ($userId <= 0 || !class_exists('sqlDAL')) {
