@@ -71,11 +71,32 @@ jobs:
             composer audit --no-interaction || echo "::warning::Composer audit reported upstream advisories; review composer.lock."
           fi
 
+      - name: Set up Python for Semgrep
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Semgrep SAST on plugin/CustomPlatform/, scripts/, and config template
         shell: bash
         run: |
-          python3 -m pip install --upgrade pip semgrep
-          semgrep --config p/php --config p/security-audit --error plugin/CustomPlatform/ scripts/ videos/configuration.template.php
+          python3 -m pip install --quiet --upgrade pip semgrep
+          semgrep --config p/php --config p/security-audit --error --metrics=off --json --output /tmp/semgrep.json plugin/CustomPlatform/ scripts/ videos/configuration.template.php || {
+            python3 - <<'PY'
+          import json
+          try:
+              data = json.load(open('/tmp/semgrep.json'))
+              for r in data.get('results', []):
+                  path = r.get('path', '')
+                  line = r.get('start', {}).get('line', 1)
+                  cid = r.get('check_id', '')
+                  msg = r.get('extra', {}).get('message', '').replace('\n', ' ')
+                  print(f"::error file={path},line={line}::{cid}: {msg}")
+          except Exception as e:
+              print(f"::error::Semgrep failed: {e}")
+          PY
+            exit 1
+          }
+          echo "Semgrep SAST passed with 0 blocking findings."
 
   brand-build-check:
     name: Brand Asset & Theme Build Verification

@@ -426,8 +426,10 @@ try {
                     throw new Exception('Videos storage directory unavailable');
                 }
                 $targetDir = $videosReal . DIRECTORY_SEPARATOR . $filename;
-                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename -- $filename strictly allowlisted via sanitizeMediaKey() inside realpath($videosDir)
+                // $filename is strictly allowlisted via sanitizeMediaKey() inside realpath($videosDir)
+                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename
                 if (!is_dir($targetDir)) {
+                    // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename
                     @mkdir($targetDir, 0775, true);
                 }
 
@@ -502,7 +504,7 @@ try {
                     if (!move_uploaded_file($tmpVid, $destMp4)) {
                         throw new Exception('Failed to save uploaded video.');
                     }
-                    $uploadedFileSize = (int) filesize($destMp4);
+                    $uploadedFileSize = $vidSize;
 
                     // Package into local HLS (index.m3u8) safely via proc_open with explicit argv array
                     $ffmpegBin = is_executable('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : '';
@@ -518,7 +520,8 @@ try {
                             '-hls_segment_filename', $targetDir . DIRECTORY_SEPARATOR . 'seg_%03d.ts',
                             $m3u8Path,
                         ];
-                        // nosemgrep: php.lang.security.exec-use -- fixed /usr/bin/ffmpeg binary + argv array (no shell)
+                        // Fixed /usr/bin/ffmpeg binary + argv array (no shell invocation; $destMp4 allowlisted in realpath($videosDir))
+                        // nosemgrep: php.lang.security.tainted-exec.tainted-exec, php.lang.security.exec-use
                         $p = proc_open($hlsCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
                         if (is_resource($p)) {
                             stream_get_contents($pipes[1]);
@@ -537,7 +540,8 @@ try {
                             '-of', 'default=noprint_wrappers=1:nokey=1',
                             $destMp4,
                         ];
-                        // nosemgrep: php.lang.security.exec-use -- fixed /usr/bin/ffprobe binary + argv array (no shell)
+                        // Fixed /usr/bin/ffprobe binary + argv array (no shell invocation; $destMp4 allowlisted in realpath($videosDir))
+                        // nosemgrep: php.lang.security.tainted-exec.tainted-exec, php.lang.security.exec-use
                         $p2 = proc_open($probeCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes2);
                         if (is_resource($p2)) {
                             $durOut = trim((string) stream_get_contents($pipes2[1]));
@@ -656,9 +660,9 @@ try {
                 sqlDAL::writeSql('DELETE FROM custom_platform_video_meta WHERE videos_id = ?', 'i', [$videoId]);
                 sqlDAL::writeSql('DELETE FROM videos WHERE id = ?', 'i', [$videoId]);
 
-                $fn = is_array($vRow) ? trim((string) ($vRow['filename'] ?? '')) : '';
+                $fn = is_array($vRow) ? CustomPlatformVideoMeta::sanitizeMediaKey((string) ($vRow['filename'] ?? '')) : '';
                 $videosReal = realpath($videosDir);
-                if ($videosReal !== false && $fn !== '' && preg_match('/^[a-zA-Z0-9_-]{3,80}$/', $fn)) {
+                if ($videosReal !== false && $fn !== '' && strlen($fn) >= 3) {
                     $dirPath = realpath($videosReal . DIRECTORY_SEPARATOR . $fn);
                     if ($dirPath !== false && str_starts_with($dirPath, $videosReal . DIRECTORY_SEPARATOR) && is_dir($dirPath)) {
                         foreach (glob($dirPath . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {

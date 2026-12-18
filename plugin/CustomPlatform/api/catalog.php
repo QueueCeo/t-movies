@@ -51,6 +51,7 @@ try {
     $userName = $isLoggedIn ? trim(strip_tags((string) User::getNameIdentification())) : '';
 
     $sysRoot = rtrim((string) ($global['systemRootPath'] ?? dirname(__DIR__, 3) . '/'), '/\\') . DIRECTORY_SEPARATOR;
+    $videosDir = $sysRoot . 'videos';
     $rootUrl = rtrim((string) ($global['webSiteRootURL'] ?? '/'), '/') . '/';
 
     // Check if logged-in user is in Active Subscribers group (or admin)
@@ -156,11 +157,11 @@ try {
             $pid = (int) $ep['playlist_id'];
             $vid = (int) $ep['videos_id'];
             $videoToPlaylist[$vid] = $pid;
-            $fn = (string) ($ep['filename'] ?? '');
-            $epStream = ($fn !== '' && file_exists($sysRoot . "videos/{$fn}/index.m3u8"))
+            $fn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($ep['filename'] ?? ''));
+            $epStream = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, 'index.m3u8'))
                 ? ($rootUrl . "videos/{$fn}/index.m3u8")
                 : '';
-            $epThumb = ($fn !== '' && file_exists($sysRoot . "videos/{$fn}/{$fn}.jpg"))
+            $epThumb = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}.jpg"))
                 ? ($rootUrl . "videos/{$fn}/{$fn}.jpg")
                 : '';
             $playlistEpisodes[$pid][] = [
@@ -215,14 +216,14 @@ try {
         }
 
         $catName = trim(strip_tags((string) ($row['category_name'] ?? 'Cinema')));
-        $fn = trim((string) ($row['filename'] ?? ''));
-        $backdrop = ($fn !== '' && file_exists($sysRoot . "videos/{$fn}/{$fn}.jpg"))
+        $fn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($row['filename'] ?? ''));
+        $backdrop = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}.jpg"))
             ? ($rootUrl . "videos/{$fn}/{$fn}.jpg")
             : '';
-        $poster = ($fn !== '' && file_exists($sysRoot . "videos/{$fn}/{$fn}_portrait.jpg"))
+        $poster = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}_portrait.jpg"))
             ? ($rootUrl . "videos/{$fn}/{$fn}_portrait.jpg")
             : $backdrop;
-        $streamUrl = ($fn !== '' && file_exists($sysRoot . "videos/{$fn}/index.m3u8"))
+        $streamUrl = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, 'index.m3u8'))
             ? ($rootUrl . "videos/{$fn}/index.m3u8")
             : '';
 
