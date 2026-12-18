@@ -4,9 +4,13 @@ on:
   push:
     branches:
       - main
+      - staging
+      - daily-updates
   pull_request:
     branches:
       - main
+      - staging
+      - daily-updates
 
 permissions:
   contents: read

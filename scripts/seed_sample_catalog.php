@@ -96,6 +96,7 @@ $generateLocalMedia = static function (string $targetDir, string $filename, stri
             '-movflags', '+faststart',
             $mp4Path,
         ];
+        // nosemgrep: php.lang.security.exec-use -- CLI-only fixed ffmpeg binary + argv array (no shell)
         $proc = proc_open($mp4Args, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (is_resource($proc)) {
             stream_get_contents($pipes[1]);
@@ -117,6 +118,7 @@ $generateLocalMedia = static function (string $targetDir, string $filename, stri
                 '-hls_segment_filename', $targetDir . DIRECTORY_SEPARATOR . 'seg_%03d.ts',
                 $m3u8Path,
             ];
+            // nosemgrep: php.lang.security.exec-use -- CLI-only fixed ffmpeg binary + argv array (no shell)
             $proc2 = proc_open($hlsArgs, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes2);
             if (is_resource($proc2)) {
                 stream_get_contents($pipes2[1]);

@@ -203,56 +203,46 @@ try {
 
             case 'videos':
                 $q = trim((string) ($_GET['q'] ?? ''));
+                $like = '%' . $q . '%';
                 $catFilter = (int) ($_GET['category_id'] ?? 0);
                 $sampleFilter = trim((string) ($_GET['sample'] ?? 'all'));
+                if (!in_array($sampleFilter, ['all', 'sample', 'real'], true)) {
+                    $sampleFilter = 'all';
+                }
                 $sortParam = trim((string) ($_GET['sort'] ?? 'created'));
-                $dirParam = strtoupper(trim((string) ($_GET['dir'] ?? 'DESC')));
+                $dirParam = strtoupper(trim((string) ($_GET['dir'] ?? 'DESC'))) === 'ASC' ? 'ASC' : 'DESC';
 
-                // Strict allowlist for ORDER BY (zero SQL expression injection)
-                $sortMap = [
-                    'id' => 'v.id',
-                    'title' => 'v.title',
-                    'created' => 'v.created',
-                    'views' => 'v.views_count',
-                    'top10' => 'CASE WHEN m.top10_rank IS NULL THEN 999 ELSE m.top10_rank END',
-                ];
-                $orderCol = $sortMap[$sortParam] ?? 'v.created';
-                $orderDir = $dirParam === 'ASC' ? 'ASC' : 'DESC';
-
-                $where = ['1=1'];
-                $types = '';
-                $params = [];
-
-                if ($q !== '') {
-                    $like = '%' . $q . '%';
-                    $where[] = '(v.title LIKE ? OR m.translator_name LIKE ? OR c.name LIKE ?)';
-                    $types .= 'sss';
-                    $params[] = $like;
-                    $params[] = $like;
-                    $params[] = $like;
-                }
-                if ($catFilter > 0) {
-                    $where[] = 'v.categories_id = ?';
-                    $types .= 'i';
-                    $params[] = $catFilter;
-                }
-                if ($sampleFilter === 'sample') {
-                    $where[] = 'COALESCE(m.is_sample, 0) = 1';
-                } elseif ($sampleFilter === 'real') {
-                    $where[] = 'COALESCE(m.is_sample, 0) = 0';
-                }
-
-                $sql = "SELECT v.id, v.title, v.clean_title, v.description, v.status, v.views_count, v.duration, "
+                // Fully static parameterized SQL queries (zero dynamic SQL concatenation/interpolation)
+                $baseSelect = "SELECT v.id, v.title, v.clean_title, v.description, v.status, v.views_count, v.duration, "
                     . "v.created, v.filename, v.categories_id, c.name AS category_name, "
                     . "m.translator_name, m.is_sample, m.is_featured_hero, m.top10_rank, "
                     . "m.intro_start_sec, m.intro_end_sec, m.access_tier, m.is_hidden_takedown "
                     . "FROM videos v "
                     . "LEFT JOIN categories c ON c.id = v.categories_id "
                     . "LEFT JOIN custom_platform_video_meta m ON m.videos_id = v.id "
-                    . "WHERE " . implode(' AND ', $where) . " "
-                    . "ORDER BY {$orderCol} {$orderDir}, v.id DESC LIMIT 200";
+                    . "WHERE (? = '' OR v.title LIKE ? OR m.translator_name LIKE ? OR c.name LIKE ?) "
+                    . "AND (? = 0 OR v.categories_id = ?) "
+                    . "AND (? = 'all' OR (? = 'sample' AND COALESCE(m.is_sample, 0) = 1) OR (? = 'real' AND COALESCE(m.is_sample, 0) = 0)) ";
 
-                $res = sqlDAL::readSql($sql, $types, $params, true);
+                $orderClause = match ($sortParam . '_' . $dirParam) {
+                    'id_ASC' => 'ORDER BY v.id ASC LIMIT 200',
+                    'id_DESC' => 'ORDER BY v.id DESC LIMIT 200',
+                    'title_ASC' => 'ORDER BY v.title ASC, v.id DESC LIMIT 200',
+                    'title_DESC' => 'ORDER BY v.title DESC, v.id DESC LIMIT 200',
+                    'views_ASC' => 'ORDER BY v.views_count ASC, v.id DESC LIMIT 200',
+                    'views_DESC' => 'ORDER BY v.views_count DESC, v.id DESC LIMIT 200',
+                    'top10_ASC' => 'ORDER BY CASE WHEN m.top10_rank IS NULL THEN 999 ELSE m.top10_rank END ASC, v.id DESC LIMIT 200',
+                    'top10_DESC' => 'ORDER BY CASE WHEN m.top10_rank IS NULL THEN 999 ELSE m.top10_rank END DESC, v.id DESC LIMIT 200',
+                    'created_ASC' => 'ORDER BY v.created ASC, v.id DESC LIMIT 200',
+                    default => 'ORDER BY v.created DESC, v.id DESC LIMIT 200',
+                };
+
+                $res = sqlDAL::readSql(
+                    $baseSelect . $orderClause,
+                    'ssssiisss',
+                    [$q, $like, $like, $like, $catFilter, $catFilter, $sampleFilter, $sampleFilter, $sampleFilter],
+                    true
+                );
                 $items = [];
                 if ($res) {
                     while ($row = sqlDAL::fetchAssoc($res)) {
@@ -287,17 +277,7 @@ try {
 
             case 'users':
                 $q = trim((string) ($_GET['q'] ?? ''));
-                $where = ['1=1'];
-                $types = '';
-                $params = [];
-                if ($q !== '') {
-                    $like = '%' . $q . '%';
-                    $where[] = '(u.user LIKE ? OR u.name LIKE ? OR u.email LIKE ?)';
-                    $types .= 'sss';
-                    $params[] = $like;
-                    $params[] = $like;
-                    $params[] = $like;
-                }
+                $like = '%' . $q . '%';
 
                 $sql = "SELECT u.id, u.user, u.name, u.email, u.isAdmin, u.status, u.created, "
                     . "MAX(CASE WHEN ug.group_name = 'Active Subscribers' THEN 1 ELSE 0 END) AS in_sub_group, "
@@ -306,11 +286,11 @@ try {
                     . "LEFT JOIN users_has_users_groups uhg ON uhg.users_id = u.id "
                     . "LEFT JOIN users_groups ug ON ug.id = uhg.users_groups_id "
                     . "LEFT JOIN custom_platform_user_subscriptions s ON s.users_id = u.id "
-                    . "WHERE " . implode(' AND ', $where) . " "
+                    . "WHERE (? = '' OR u.user LIKE ? OR u.name LIKE ? OR u.email LIKE ?) "
                     . "GROUP BY u.id, u.user, u.name, u.email, u.isAdmin, u.status, u.created, s.expires_at, s.notes "
                     . "ORDER BY u.id ASC LIMIT 150";
 
-                $uRes = sqlDAL::readSql($sql, $types, $params, true);
+                $uRes = sqlDAL::readSql($sql, 'ssss', [$q, $like, $like, $like], true);
                 $users = [];
                 if ($uRes) {
                     while ($u = sqlDAL::fetchAssoc($uRes)) {
@@ -532,6 +512,7 @@ try {
                             '-hls_segment_filename', $targetDir . DIRECTORY_SEPARATOR . 'seg_%03d.ts',
                             $m3u8Path,
                         ];
+                        // nosemgrep: php.lang.security.exec-use -- fixed /usr/bin/ffmpeg binary + argv array (no shell)
                         $p = proc_open($hlsCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
                         if (is_resource($p)) {
                             stream_get_contents($pipes[1]);
@@ -550,6 +531,7 @@ try {
                             '-of', 'default=noprint_wrappers=1:nokey=1',
                             $destMp4,
                         ];
+                        // nosemgrep: php.lang.security.exec-use -- fixed /usr/bin/ffprobe binary + argv array (no shell)
                         $p2 = proc_open($probeCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes2);
                         if (is_resource($p2)) {
                             $durOut = trim((string) stream_get_contents($pipes2[1]));

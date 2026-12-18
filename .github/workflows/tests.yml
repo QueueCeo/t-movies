@@ -7,9 +7,9 @@ on:
         required: true
         type: string
   push:
-    branches: [ master, main, develop ]
+    branches: [ master, main, develop, staging, daily-updates ]
   pull_request:
-    branches: [ master, main, develop ]
+    branches: [ master, main, develop, staging, daily-updates ]
 
 permissions:
   contents: read
