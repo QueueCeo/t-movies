@@ -44,7 +44,8 @@ class PluginDistributionTagsTest extends TestCase
                 $tracked[$parts[1]] = true;
             }
         }
-        $tracked = array_keys($tracked);
+        // Exclude repository-specific white-label plugin from upstream corePluginDirs parity check
+        $tracked = array_values(array_diff(array_keys($tracked), ['CustomPlatform']));
         $core = \Tests\Unit\PluginDistributionFixture\Plugin::$corePluginDirs;
         sort($tracked);
         sort($core);

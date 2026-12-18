@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Queue Movies — Netflix-Grade Interface Preview</title>
+  <link rel="icon" type="image/png" href="../view/img/brand/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="../view/img/brand/apple-touch-icon.png" />
+  <link rel="stylesheet" href="../view/css/brand-theme.css" />
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; min-height: 100%; background: #0B0F17; }
+  </style>
+</head>
+<body>
+  <div id="nf-app-root"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Public test MP4 for online playback (gracefully falls back to offline cinema canvas if offline)
+      var TEST_MP4 = 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4';
+      var TEST_MP4_ALT = 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4';
+
+      window.QUEUE_PREVIEW_CONFIG = {
+        appName: 'Queue Movies',
+        logoUrl: '../view/img/brand/logo-navbar.png',
+        fallbackLogoUrl: '../brand/logo.png',
+        categories: ['Agasobanuye', 'Action', 'Series', 'Comedy'],
+        catalog: [
+          {
+            id: 'qm-01',
+            title: 'Shadow of Kigali',
+            year: 2026,
+            duration: '2h 08m',
+            rating: '16+',
+            translator: 'Rocky',
+            isNew: true,
+            progress: 44,
+            remainingText: '1h 11m left',
+            categories: ['Agasobanuye', 'Action'],
+            genres: ['Action', 'Thriller', 'Espionage'],
+            cast: ['Jean-Luc Habimana', 'Aline Uwase', 'David Mugisha'],
+            synopsis: 'An ex-intelligence courier races across East Africa to stop a covert syndicate from hijacking orbital relays before midnight.',
+            colorA: '#B91C1C',
+            colorB: '#0B0F17',
+            previewUrl: TEST_MP4,
+            videoUrl: TEST_MP4,
+            introStart: 5,
+            introEnd: 24
+          },
+          {
+            id: 'qm-02',
+            title: 'Dragon Blade Chronicles',
+            year: 2026,
+            duration: '2 Seasons',
+            rating: '13+',
+            translator: 'Sankara',
+            isNew: true,
+            isSeries: true,
+            progress: 62,
+            remainingText: 'S1:E2 • 18m left',
+            categories: ['Agasobanuye', 'Series', 'Action'],
+            genres: ['Fantasy', 'Action', 'Adventure'],
+            cast: ['Kenji Sato', 'Grace Mukamana', 'Eric Ndayisaba'],
+            synopsis: 'A wandering swordsmith journeys through forbidden valleys to recover a fractured relic while rival clans close in.',
+            colorA: '#D97706',
+            colorB: '#111827',
+            previewUrl: TEST_MP4_ALT,
+            videoUrl: TEST_MP4,
+            introStart: 4,
+            introEnd: 22,
+            seasons: [
+              {
+                season: 1,
+                episodes: [
+                  { number: 1, title: 'The Embers Awaken', duration: '48m', progress: 100, synopsis: 'A stolen map surfaces in the northern market, drawing hunters to the valley sanctuary.', videoUrl: TEST_MP4 },
+                  { number: 2, title: 'Crossing the Iron Pass', duration: '52m', progress: 62, synopsis: 'Caught in an alpine storm, the travelers strike an uneasy truce with an exiled captain.', videoUrl: TEST_MP4 },
+                  { number: 3, title: 'Citadel of Glass', duration: '54m', progress: 0, synopsis: 'Hidden loyalties inside the mountain fortress threaten to shatter the alliance.', videoUrl: TEST_MP4_ALT },
+                  { number: 4, title: 'Oath of the Dragon', duration: '58m', progress: 0, synopsis: 'Under a crimson eclipse, the final duel decides who commands the blade.', videoUrl: TEST_MP4 }
+                ]
+              },
+              {
+                season: 2,
+                episodes: [
+                  { number: 1, title: 'Ashes of the North', duration: '50m', progress: 0, synopsis: 'Three winters later, a new fleet crosses the misty strait bearing the old banner.', videoUrl: TEST_MP4 },
+                  { number: 2, title: 'The Silent Forge', duration: '49m', progress: 0, synopsis: 'An ancient master reveals the second blade hidden beneath the river.', videoUrl: TEST_MP4_ALT },
+                  { number: 3, title: 'Crown of Thunder', duration: '56m', progress: 0, synopsis: 'Allies reunite at the border gate as the siege begins at dawn.', videoUrl: TEST_MP4 }
+                ]
+              }
+            ]
+          },
+          {
+            id: 'qm-03',
+            title: 'Steel Horizon',
+            year: 2025,
+            duration: '1h 54m',
+            rating: '13+',
+            translator: 'PK',
+            isNew: true,
+            progress: 78,
+            remainingText: '25m left',
+            categories: ['Agasobanuye', 'Action'],
+            genres: ['Sci-Fi', 'Action', 'Cyberpunk'],
+            cast: ['Nadia Kamanzi', 'Marcus Vance', 'Patrick Iradukunda'],
+            synopsis: 'In a neon-soaked metropolis, an engineer and her rogue crew storm an orbital tower to restore free broadcasts.',
+            colorA: '#0284C7',
+            colorB: '#1E1B4B',
+            previewUrl: TEST_MP4,
+            videoUrl: TEST_MP4,
+            introStart: 5,
+            introEnd: 20
+          },
+          {
+            id: 'qm-04',
+            title: 'Big Trouble in Nyamirambo',
+            year: 2026,
+            duration: '1h 38m',
+            rating: 'PG',
+            translator: 'Rocky',
+            isNew: true,
+            progress: 35,
+            remainingText: '1h 04m left',
+            categories: ['Agasobanuye', 'Comedy'],
+            genres: ['Comedy', 'Family', 'Capers'],
+            cast: ['Samuel Nkurunziza', 'Claudine Ingabire', 'Claude Tuyisenge'],
+            synopsis: 'Two rival barbershop owners accidentally swap briefcases with a celebrity chef right before a grand wedding.',
+            colorA: '#059669',
+            colorB: '#0B0F17',
+            videoUrl: TEST_MP4,
+            introStart: 4,
+            introEnd: 18
+          },
+          {
+            id: 'qm-05',
+            title: 'Syndicate Zero',
+            year: 2026,
+            duration: '2 Seasons',
+            rating: '16+',
+            translator: 'Sankara',
+            isNew: true,
+            isSeries: true,
+            categories: ['Agasobanuye', 'Series', 'Action'],
+            genres: ['Crime', 'Drama', 'Mystery'],
+            cast: ['Diane Umutesi', 'Victor Karanja', 'Omar Hassan'],
+            synopsis: 'A sharp financial crimes detective infiltrates an underground auction house where secret identities are sold to the highest bidder.',
+            colorA: '#2563EB',
+            colorB: '#090D16',
+            videoUrl: TEST_MP4_ALT,
+            seasons: [
+              {
+                season: 1,
+                episodes: [
+                  { number: 1, title: 'Clean Ledger', duration: '46m', progress: 0, synopsis: 'A routine port inspection exposes a shadow network spanning three capitals.', videoUrl: TEST_MP4 },
+                  { number: 2, title: 'Ghost Bidder', duration: '49m', progress: 0, synopsis: 'Undercover at a rooftop gala, every handshake hides a wire.', videoUrl: TEST_MP4_ALT },
+                  { number: 3, title: 'Zero Hour', duration: '52m', progress: 0, synopsis: 'The vault opens at sunrise with only one extraction route left.', videoUrl: TEST_MP4 }
+                ]
+              },
+              {
+                season: 2,
+                episodes: [
+                  { number: 1, title: 'Paper Trail', duration: '48m', progress: 0, synopsis: 'A leaked ledger forces the syndicate underground.', videoUrl: TEST_MP4 },
+                  { number: 2, title: 'Double Exposure', duration: '51m', progress: 0, synopsis: 'An insider offers the decryption key at a steep price.', videoUrl: TEST_MP4_ALT }
+                ]
+              }
+            ]
+          },
+          {
+            id: 'qm-06',
+            title: 'Midnight Extraction',
+            year: 2025,
+            duration: '2h 01m',
+            rating: '16+',
+            translator: 'Rocky',
+            categories: ['Agasobanuye', 'Action'],
+            genres: ['Action', 'Tactical', 'Thriller'],
+            cast: ['Frankline Osei', 'Tania Mutesi', 'Boris Petrov'],
+            synopsis: 'A tactical rescue unit has six hours to evacuate a whistleblower from a locked-down island harbor.',
+            colorA: '#7C3AED',
+            colorB: '#0B0F17',
+            videoUrl: TEST_MP4
+          },
+          {
+            id: 'qm-07',
+            title: 'The Uncle\'s Wedding Plan',
+            year: 2025,
+            duration: '1h 44m',
+            rating: 'PG',
+            translator: 'PK',
+            categories: ['Agasobanuye', 'Comedy'],
+            genres: ['Comedy', 'Romance'],
+            cast: ['Bosco Nshimiyimana', 'Sandrine Uwimana', 'Kevin Gasana'],
+            synopsis: 'When a traditional uncle takes over planning his nephew\'s high-tech wedding, every ceremony spirals into laughter.',
+            colorA: '#DB2777',
+            colorB: '#1E1B4B',
+            videoUrl: TEST_MP4
+          },
+          {
+            id: 'qm-08',
+            title: 'Housemates of Remera',
+            year: 2026,
+            duration: '1 Season',
+            rating: 'PG',
+            translator: 'Junior Giti',
+            isNew: true,
+            isSeries: true,
+            categories: ['Agasobanuye', 'Series', 'Comedy'],
+            genres: ['Comedy', 'Sitcom', 'Slice of Life'],
+            cast: ['Yvette Umutoni', 'Fabrice Niyonzima', 'Sonia Keza'],
+            synopsis: 'Four ambitious creatives share one chaotic apartment while chasing music, tech startups, and culinary fame.',
+            colorA: '#0D9488',
+            colorB: '#0B0F17',
+            videoUrl: TEST_MP4,
+            seasons: [
+              {
+                season: 1,
+                episodes: [
+                  { number: 1, title: 'Rent Day Miracle', duration: '32m', progress: 0, synopsis: 'The landlord arrives early during a secret live cooking show.', videoUrl: TEST_MP4 },
+                  { number: 2, title: 'The Viral Jingle', duration: '35m', progress: 0, synopsis: 'An accidental voice note climbs to #1 overnight.', videoUrl: TEST_MP4_ALT },
+                  { number: 3, title: 'Power Cut Pitch', duration: '34m', progress: 0, synopsis: 'A major investor visits right as the generator runs dry.', videoUrl: TEST_MP4 }
+                ]
+              }
+            ]
+          },
+          {
+            id: 'qm-09',
+            title: 'Desert Thunder',
+            year: 2024,
+            duration: '1h 59m',
+            rating: '13+',
+            translator: 'Savimbi',
+            categories: ['Agasobanuye', 'Action'],
+            genres: ['Action', 'Adventure'],
+            cast: ['Tariq Mansour', 'Elena Morales', 'Joel Bizimana'],
+            synopsis: 'Across scorching dunes, a fearless convoy driver outmaneuvers mercenaries guarding an ancient compass.',
+            colorA: '#CA8A04',
+            colorB: '#1C1917',
+            videoUrl: TEST_MP4
+          },
+          {
+            id: 'qm-10',
+            title: 'Taxi Driver 250',
+            year: 2025,
+            duration: '1h 35m',
+            rating: 'PG-13',
+            translator: 'Junior Giti',
+            categories: ['Agasobanuye', 'Comedy'],
+            genres: ['Comedy', 'Road Movie'],
+            cast: ['Emmanuel Rutayisire', 'Chantal Mukeshimana', 'Alain Gatera'],
+            synopsis: 'A talkative night-shift cabbie picks up three strangers whose unbelievable stories collide before sunrise.',
+            colorA: '#EA580C',
+            colorB: '#18181B',
+            videoUrl: TEST_MP4
+          },
+          {
+            id: 'qm-11',
+            title: 'Red Monsoon',
+            year: 2025,
+            duration: '2h 04m',
+            rating: '16+',
+            translator: 'Rocky',
+            categories: ['Agasobanuye', 'Action'],
+            genres: ['Action', 'Martial Arts'],
+            cast: ['Chen Wei', 'Aisha Diallo', 'Rohan Patel'],
+            synopsis: 'During the heaviest storm in a decade, a retired bodyguard protects a vital witness across flooded streets.',
+            colorA: '#991B1B',
+            colorB: '#0F172A',
+            videoUrl: TEST_MP4
+          },
+          {
+            id: 'qm-12',
+            title: 'Protocol Omega',
+            year: 2026,
+            duration: '1 Season',
+            rating: '16+',
+            translator: 'PK',
+            isNew: true,
+            isSeries: true,
+            categories: ['Agasobanuye', 'Series', 'Action'],
+            genres: ['Sci-Fi', 'Thriller', 'Series'],
+            cast: ['Claire Mbabazi', 'Liam O\'Connor', 'Hana Park'],
+            synopsis: 'When an autonomous satellite goes rogue, five analysts have 72 hours to rewrite its core firmware from Earth.',
+            colorA: '#4F46E5',
+            colorB: '#0B0F17',
+            videoUrl: TEST_MP4,
+            seasons: [
+              {
+                season: 1,
+                episodes: [
+                  { number: 1, title: 'Signal Drift', duration: '47m', progress: 0, synopsis: 'A telemetry anomaly points to an unauthorized command key.', videoUrl: TEST_MP4 },
+                  { number: 2, title: 'Blackout Window', duration: '50m', progress: 0, synopsis: 'The team races to uplink a patch before orbit decay.', videoUrl: TEST_MP4_ALT }
+                ]
+              }
+            ]
+          },
+          {
+            id: 'qm-13',
+            title: 'Chef on Wheels',
+            year: 2024,
+            duration: '1h 41m',
+            rating: 'PG',
+            translator: 'Gahembe',
+            categories: ['Agasobanuye', 'Comedy'],
+            genres: ['Comedy', 'Food', 'Feel-Good'],
+            cast: ['Yves Ntwali', 'Beata Nyirahabimana', 'Tony Silva'],
+            synopsis: 'Fired from a five-star kitchen, a passionate chef launches a street food truck that steals the city\'s spotlight.',
+            colorA: '#16A34A',
+            colorB: '#0B0F17',
+            videoUrl: TEST_MP4
+          },
+          {
+            id: 'qm-14',
+            title: 'Iron Mountain',
+            year: 2025,
+            duration: '1h 57m',
+            rating: '13+',
+            translator: 'Sankara',
+            categories: ['Agasobanuye', 'Action'],
+            genres: ['Action', 'Survival', 'Drama'],
+            cast: ['Daniel Kigozi', 'Sofia Rossi', 'Moussa Traore'],
+            synopsis: 'Stranded above the cloud line after a helicopter failure, a rescue team faces treacherous peaks and hidden pursuers.',
+            colorA: '#334155',
+            colorB: '#0B0F17',
+            videoUrl: TEST_MP4
+          }
+        ]
+      };
+    })();
+  </script>
+  <script defer src="../view/js/netflix-player.js"></script>
+  <script defer src="../view/js/netflix-ui.js"></script>
+</body>
+</html>

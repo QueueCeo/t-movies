@@ -99,6 +99,7 @@ Options All -Indexes
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; media-src 'self' blob: https:; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self'; font-src 'self' data:; connect-src 'self' blob: https:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
     Header set Permissions-Policy "browsing-topics=()"
     # Set Access-Control-Allow-Origin for multiple file types
     # .key is included because HLS AES-128 decryption keys must be cross-origin accessible
@@ -134,6 +135,11 @@ Options All -Indexes
     RewriteEngine on
     # Block direct unauthenticated downloads of raw video files under videos/
     RewriteRule ^videos/.*\.(mp4|mov|mkv|avi|webm|flv)$ - [F,NC,L]
+    # CVE-2026-150654 mitigation: block /live and Live plugin routes while live streaming is unused
+    RewriteRule ^(live|plugin/Live)(/|$) - [F,NC,L]
+    # CVE-2026-154350 mitigation: block URL-based video_password probes (use User-Group gating instead)
+    RewriteCond %{QUERY_STRING} (^|&)video_password= [NC]
+    RewriteRule ^ - [F,L]
 
     RewriteCond %{HTTPS} =on
     RewriteRule ^(.*)$ - [env=proto:https]

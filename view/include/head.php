@@ -84,21 +84,10 @@ if (!isCommandLineInterface()) {
 <meta name="device_id" content="<?php echo getDeviceID(); ?>">
 <meta name="keywords" content=<?php printJSString($keywords); ?>>
 <link rel="manifest" href="<?php echo $global['webSiteRootURL']; ?>manifest.json">
-<?php
-$brandAppleIcon = file_exists($global['systemRootPath'] . 'view/img/brand/apple-touch-icon.png')
-    ? getURL('view/img/brand/apple-touch-icon.png')
-    : $config->getFavicon(true);
-$brandFaviconIco = file_exists($global['systemRootPath'] . 'view/img/brand/favicon.ico')
-    ? getURL('view/img/brand/favicon.ico')
-    : $config->getFavicon();
-$brandIcon192 = file_exists($global['systemRootPath'] . 'view/img/brand/icon-192.png')
-    ? getURL('view/img/brand/icon-192.png')
-    : $config->getFavicon(true);
-?>
-<link rel="apple-touch-icon" sizes="180x180" href="<?php echo $brandAppleIcon; ?>">
-<link rel="icon" type="image/png" href="<?php echo $brandIcon192; ?>">
-<link rel="shortcut icon" href="<?php echo $brandFaviconIco; ?>" sizes="16x16,24x24,32x32,48x48,144x144">
-<meta name="msapplication-TileImage" content="<?php echo $brandIcon192; ?>">
+<link rel="apple-touch-icon" sizes="180x180" href="<?php echo $config->getFavicon(true); ?>">
+<link rel="icon" type="image/png" href="<?php echo $config->getFavicon(true); ?>">
+<link rel="shortcut icon" href="<?php echo $config->getFavicon(); ?>" sizes="16x16,24x24,32x32,48x48,144x144">
+<meta name="msapplication-TileImage" content="<?php echo $config->getFavicon(true); ?>">
 <meta name="robots" content="index, follow" />
 <script src="<?php echo getURL('view/js/session.js'); ?>" type="text/javascript"></script>
 
@@ -151,7 +140,6 @@ if (!empty($theme)) {
 <?php
     }
 }
-$filename = '';
 if (empty($global['userBootstrapLatest'])) {
     $filename = Video::getStoragePath() . "cache/custom.css";
 }
@@ -175,13 +163,6 @@ if ($theme === "default" && !empty($customizePlugin->showCustomCSS) && file_exis
 ?>
 <link href="<?php echo getURL('view/css/main.css'); ?>" rel="stylesheet" type="text/css" />
 <link href="<?php echo getURL('view/css/avideoDataTable.css'); ?>" rel="stylesheet" type="text/css" />
-<?php
-if (file_exists($global['systemRootPath'] . 'view/css/brand-theme.css')) {
-?>
-    <link href="<?php echo getURL('view/css/brand-theme.css'); ?>" rel="stylesheet" type="text/css" id="brandThemeCSS" />
-<?php
-}
-?>
 <?php
 TimeLogEnd($timeLogHead, __LINE__);
 if (isRTL()) {

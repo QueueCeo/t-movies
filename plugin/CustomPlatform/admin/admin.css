@@ -1,0 +1,388 @@
+/* Queue Movies Branded Admin Console — Dark Cinema Theme (uses brand.json tokens) */
+.qma-body {
+    margin: 0;
+    padding: 0;
+    background: var(--brand-bg, #0B0F17);
+    color: var(--brand-text, #F5F7FA);
+    font-family: var(--brand-font, Inter, system-ui, -apple-system, sans-serif);
+    min-height: 100vh;
+}
+
+.qma-shell {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 20px 24px 64px;
+}
+
+.qma-topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    margin-bottom: 20px;
+}
+
+.qma-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.qma-brand img {
+    height: 40px;
+    width: auto;
+    display: block;
+}
+
+.qma-brand-title {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+}
+
+.qma-brand-sub {
+    font-size: 0.78rem;
+    color: var(--brand-muted, #9CA3AF);
+}
+
+.qma-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.qma-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 24px;
+}
+
+.qma-tab {
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: var(--brand-surface, #141A26);
+    color: var(--brand-muted, #9CA3AF);
+    font-weight: 700;
+    font-size: 0.88rem;
+    cursor: pointer;
+    transition: transform 150ms ease, background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.qma-tab:hover {
+    color: #FFFFFF;
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.qma-tab.is-active {
+    background: var(--brand-primary, #E43425);
+    border-color: var(--brand-primary, #E43425);
+    color: #FFFFFF;
+}
+
+.qma-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 15px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: var(--brand-surface, #141A26);
+    color: var(--brand-text, #F5F7FA);
+    font-size: 0.84rem;
+    font-weight: 700;
+    text-decoration: none;
+    cursor: pointer;
+    transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+.qma-btn:hover {
+    background: var(--brand-surface-hover, #1D2536);
+    border-color: rgba(255, 255, 255, 0.28);
+}
+
+.qma-btn--primary {
+    background: var(--brand-primary, #E43425);
+    border-color: var(--brand-primary, #E43425);
+    color: #FFFFFF;
+}
+
+.qma-btn--primary:hover {
+    opacity: 0.92;
+}
+
+.qma-btn--danger {
+    background: rgba(220, 38, 38, 0.18);
+    border-color: rgba(239, 68, 68, 0.55);
+    color: #FCA5A5;
+}
+
+.qma-btn--danger:hover {
+    background: rgba(220, 38, 38, 0.34);
+    color: #FFFFFF;
+}
+
+.qma-btn--sm {
+    padding: 5px 10px;
+    font-size: 0.76rem;
+}
+
+.qma-btn:focus-visible,
+.qma-tab:focus-visible,
+.qma-input:focus-visible,
+.qma-select:focus-visible,
+.qma-textarea:focus-visible {
+    outline: 2px solid var(--brand-accent, #54D2F2);
+    outline-offset: 2px;
+}
+
+.qma-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-bottom: 22px;
+}
+
+.qma-stat-card {
+    background: var(--brand-surface, #141A26);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 18px 20px;
+}
+
+.qma-stat-label {
+    font-size: 0.76rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--brand-muted, #9CA3AF);
+    font-weight: 700;
+}
+
+.qma-stat-value {
+    margin-top: 8px;
+    font-size: 1.9rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+
+.qma-stat-sub {
+    margin-top: 4px;
+    font-size: 0.78rem;
+    color: var(--brand-muted, #9CA3AF);
+}
+
+.qma-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 22px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(228, 52, 37, 0.16), rgba(84, 210, 242, 0.1));
+    border: 1px solid rgba(228, 52, 37, 0.45);
+    margin-bottom: 22px;
+}
+
+.qma-card {
+    background: var(--brand-surface, #141A26);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.qma-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.qma-card-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 800;
+}
+
+.qma-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.qma-input,
+.qma-select,
+.qma-textarea {
+    background: #0B0F17;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 8px;
+    color: #F5F7FA;
+    padding: 9px 12px;
+    font-size: 0.86rem;
+    font-family: inherit;
+}
+
+.qma-input--grow {
+    flex: 1 1 220px;
+}
+
+.qma-table-wrap {
+    overflow-x: auto;
+}
+
+.qma-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+
+.qma-table th,
+.qma-table td {
+    padding: 11px 10px;
+    text-align: left;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    vertical-align: middle;
+}
+
+.qma-table th {
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--brand-muted, #9CA3AF);
+}
+
+.qma-thumb {
+    width: 84px;
+    aspect-ratio: 16 / 9;
+    border-radius: 6px;
+    object-fit: cover;
+    background: #1D2536;
+    display: block;
+}
+
+.qma-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.qma-pill--sample { background: rgba(245, 158, 11, 0.2); color: #FCD34D; border: 1px solid rgba(245, 158, 11, 0.5); }
+.qma-pill--live { background: rgba(16, 185, 129, 0.18); color: #6EE7B7; border: 1px solid rgba(16, 185, 129, 0.4); }
+.qma-pill--hidden { background: rgba(239, 68, 68, 0.18); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.45); }
+.qma-pill--accent { background: rgba(84, 210, 242, 0.16); color: #7DD3FC; border: 1px solid rgba(84, 210, 242, 0.4); }
+.qma-pill--muted { background: rgba(255, 255, 255, 0.08); color: #D1D5DB; }
+
+.qma-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.qma-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 14px;
+}
+
+.qma-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.qma-field--full {
+    grid-column: 1 / -1;
+}
+
+.qma-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--brand-muted, #9CA3AF);
+}
+
+.qma-progress-wrap {
+    margin-top: 10px;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    display: none;
+}
+
+.qma-progress-wrap.is-active {
+    display: block;
+}
+
+.qma-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--brand-accent, #54D2F2);
+    transition: width 120ms linear;
+}
+
+.qma-modal-bg {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: rgba(5, 8, 14, 0.8);
+    backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.qma-modal-bg.is-open {
+    display: flex;
+}
+
+.qma-modal {
+    width: 100%;
+    max-width: 720px;
+    max-height: 90vh;
+    overflow-y: auto;
+    background: var(--brand-surface, #141A26);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 16px;
+    padding: 24px;
+}
+
+.qma-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translate(-50%, 24px);
+    opacity: 0;
+    pointer-events: none;
+    padding: 11px 20px;
+    border-radius: 999px;
+    background: #141A26;
+    border: 1px solid var(--brand-accent, #54D2F2);
+    color: #F5F7FA;
+    font-weight: 700;
+    font-size: 0.86rem;
+    z-index: 1500;
+    transition: transform 200ms ease, opacity 200ms ease;
+}
+
+.qma-toast.is-visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}

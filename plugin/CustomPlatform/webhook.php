@@ -11,9 +11,11 @@ declare(strict_types=1);
  */
 
 header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
 
 const MAX_WEBHOOK_BODY_BYTES = 1048576; // 1 MB hard cap against unauthenticated OOM DoS
+const MAX_WEBHOOK_AGE_SECONDS = 300;    // 5-minute replay freshness window
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     http_response_code(405);
@@ -55,12 +57,18 @@ if (strlen($rawBody) > MAX_WEBHOOK_BODY_BYTES) {
 $verifySignature = static function (string $payload, string $secretKey): bool {
     $expectedHex = hash_hmac('sha256', $payload, $secretKey);
 
-    // 1. Standard hex HMAC-SHA256 header (optional "sha256=" prefix)
+    // 1. Standard hex HMAC-SHA256 header (optional "sha256=" prefix) with 5-minute replay window
     $sigHeader = $_SERVER['HTTP_X_WEBHOOK_SIGNATURE']
         ?? $_SERVER['HTTP_X_SIGNATURE_256']
         ?? $_SERVER['HTTP_X_FLW_SIGNATURE']
         ?? '';
     if (is_string($sigHeader) && trim($sigHeader) !== '') {
+        $tsHeader = $_SERVER['HTTP_X_WEBHOOK_TIMESTAMP'] ?? '';
+        if (is_string($tsHeader) && trim($tsHeader) !== '') {
+            if (!ctype_digit(trim($tsHeader)) || abs(time() - (int) trim($tsHeader)) > MAX_WEBHOOK_AGE_SECONDS) {
+                return false;
+            }
+        }
         $candidate = strtolower(trim($sigHeader));
         if (str_starts_with($candidate, 'sha256=')) {
             $candidate = substr($candidate, 7);
@@ -163,7 +171,7 @@ if (in_array($eventType, $activateEvents, true)) {
 
 if ($action === null) {
     http_response_code(202);
-    echo json_encode(['ok' => true, 'ignored' => true, 'event' => $eventType]);
+    echo json_encode(['ok' => true, 'ignored' => true, 'reason' => 'unhandled event type']);
     exit;
 }
 
@@ -201,6 +209,49 @@ try {
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
     $mysqli = new mysqli($dbHost, $dbUser, $dbPass, $dbName, $dbPort);
     $mysqli->set_charset('utf8mb4');
+
+    // Enforce timestamp freshness if provided in JSON payload
+    $payloadTs = $event['timestamp'] ?? $event['created'] ?? null;
+    if (is_int($payloadTs) || (is_string($payloadTs) && ctype_digit($payloadTs))) {
+        if (abs(time() - (int) $payloadTs) > MAX_WEBHOOK_AGE_SECONDS) {
+            $mysqli->close();
+            http_response_code(401);
+            echo json_encode(['ok' => false, 'error' => 'Stale webhook timestamp']);
+            exit;
+        }
+    }
+
+    // Persistent idempotency table so duplicate webhook retries never double-extend subscriptions
+    $mysqli->query(
+        'CREATE TABLE IF NOT EXISTS custom_platform_webhook_events ('
+        . 'event_id VARCHAR(128) NOT NULL PRIMARY KEY, '
+        . 'event_type VARCHAR(64) NOT NULL, '
+        . 'processed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP'
+        . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+    );
+
+    $rawEventId = (string) (
+        $event['event_id']
+        ?? $event['id']
+        ?? $innerObj['tx_ref']
+        ?? $innerObj['id']
+        ?? hash('sha256', $rawBody)
+    );
+    $eventId = substr(trim($rawEventId), 0, 128);
+
+    $idemCheck = $mysqli->prepare('SELECT 1 FROM custom_platform_webhook_events WHERE event_id = ? LIMIT 1');
+    $idemCheck->bind_param('s', $eventId);
+    $idemCheck->execute();
+    $idemCheck->store_result();
+    $alreadyProcessed = $idemCheck->num_rows > 0;
+    $idemCheck->close();
+
+    if ($alreadyProcessed) {
+        $mysqli->close();
+        http_response_code(200);
+        echo json_encode(['ok' => true, 'duplicate' => true]);
+        exit;
+    }
 
     // Resolve active user strictly (reject ambiguous multi-row email matches)
     if ($userId > 0) {
@@ -280,6 +331,13 @@ try {
         $del->close();
     }
 
+    $idemIns = $mysqli->prepare(
+        'INSERT IGNORE INTO custom_platform_webhook_events (event_id, event_type, processed_at) VALUES (?, ?, NOW())'
+    );
+    $idemIns->bind_param('ss', $eventId, $eventType);
+    $idemIns->execute();
+    $idemIns->close();
+
     $mysqli->close();
 
     // Clear stale AVideo file cache so access change takes effect immediately
@@ -296,12 +354,14 @@ try {
     }
 
     http_response_code(200);
+    // Safe JSON API response: Content-Type is application/json with X-Content-Type-Options: nosniff and JSON_HEX_* escaping.
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request
     echo json_encode([
         'ok' => true,
         'action' => $action,
         'user_id' => (int) $resolvedUserId,
         'group' => $groupName,
-    ]);
+    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $e) {
     error_log('CustomPlatform webhook error: ' . $e->getMessage());
     http_response_code(500);

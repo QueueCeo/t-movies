@@ -164,6 +164,34 @@ if ($columnExists($mysqli, 'configurations', 'allow_download')) {
     $stmt->close();
 }
 
+// Guardrail Rule 3 & 5: Restrict video uploads strictly to administrators / authorized curators
+if ($columnExists($mysqli, 'configurations', 'authCanUploadVideos')) {
+    $zero = 0;
+    $stmt = $mysqli->prepare('UPDATE configurations SET authCanUploadVideos = ?, modified = NOW() WHERE id = 1');
+    $stmt->bind_param('i', $zero);
+    $stmt->execute();
+    $stmt->close();
+}
+
+// Guardrail Rule 3 & CVE-2026-150654: Disable unused attack-surface plugins (Live, Meet, YPTSocket, unconfigured social logins)
+$unusedAttackSurfacePlugins = [
+    'Live',
+    'Meet',
+    'YPTSocket',
+    'LoginFacebook',
+    'LoginGoogle',
+    'LoginTwitter',
+    'LoginLinkedin',
+    'LoginYahoo',
+    'LoginOAuth2',
+];
+foreach ($unusedAttackSurfacePlugins as $disableDir) {
+    $disStmt = $mysqli->prepare("UPDATE plugins SET status = 'inactive', modified = NOW() WHERE dirName = ?");
+    $disStmt->bind_param('s', $disableDir);
+    $disStmt->execute();
+    $disStmt->close();
+}
+
 // 2. CustomizeAdvanced: enable direct movie/thumbnail uploads in /mvideos & disable raw downloads
 $upsertPlugin(
     $mysqli,
@@ -180,7 +208,7 @@ $upsertPlugin(
     ]
 );
 
-// 3. CustomizeUser: enforce download restrictions cleanly (catalog browsing remains open; CustomPlatform gates watch)
+// 3. CustomizeUser: enforce download restrictions & disable video_password (CVE-2026-154350: use User Groups instead)
 $upsertPlugin(
     $mysqli,
     '55a4fa56-8a30-48d4-a0fb-8aa6b3fuser3',
@@ -191,10 +219,12 @@ $upsertPlugin(
         'userMustBeLoggedIn' => false,
         'nonAdminCannotDownload' => !$allowRawDownloads,
         'userCanAllowFilesDownload' => false,
+        'userCanProtectVideosWithPassword' => false,
     ]
 );
 
 // 4. YouPHPFlix2: Netflix-style Hero Spotlight, Continue Watching, Watch Later, Favorites & Category Rows
+// Keep hidePrivateVideos = false so guests can browse full catalog/Hero while CustomPlatform gates Play
 $upsertPlugin(
     $mysqli,
     'e3a568e6-ef61-4dcc-aad0-0109e9be8e36',
@@ -202,6 +232,7 @@ $upsertPlugin(
     'YouPHPFlix2',
     '1.1',
     [
+        'hidePrivateVideos' => false,
         'pageDots' => true,
         'BigVideo' => true,
         'BigVideoPlayIcon' => true,
@@ -216,7 +247,7 @@ $upsertPlugin(
         'WatchLater' => true,
         'Favorites' => true,
         'PlayList' => true,
-        'landscapePosters' => false,
+        'landscapePosters' => true,
         'useGalleryModeOnCategory' => false,
     ]
 );
@@ -241,13 +272,13 @@ $upsertPlugin(
     []
 );
 
-// 7. CustomPlatform: subscription paywall & Translator / Narrator badges
+// 7. CustomPlatform: subscription paywall, Netflix UI hooks & Translator / Narrator badges
 $upsertPlugin(
     $mysqli,
     'c9a4e7b1-54f2-4a91-9e1d-7b82f3c10a44',
     'CustomPlatform',
     'CustomPlatform',
-    '1.0.0',
+    '1.2.0',
     [
         'subscriberGroupName' => 'Active Subscribers',
         'enforceSubscriberOnly' => true,
@@ -255,8 +286,50 @@ $upsertPlugin(
         'disableRawDownloads' => !$allowRawDownloads,
         'restrictedCategories' => implode(',', array_map('strval', $categories)),
         'showTranslatorBadge' => true,
+        'enableNetflixFrontend' => true,
         'paywallPath' => '/user',
     ]
+);
+
+// 7b. Ensure CustomPlatform metadata, subscription expiry & webhook idempotency tables exist
+$mysqli->query(
+    "CREATE TABLE IF NOT EXISTS `custom_platform_video_meta` (
+        `videos_id` INT(11) NOT NULL,
+        `translator_name` VARCHAR(80) DEFAULT NULL,
+        `is_sample` TINYINT(1) NOT NULL DEFAULT 0,
+        `is_featured_hero` TINYINT(1) NOT NULL DEFAULT 0,
+        `top10_rank` INT(11) DEFAULT NULL,
+        `intro_start_sec` INT(11) NOT NULL DEFAULT 0,
+        `intro_end_sec` INT(11) NOT NULL DEFAULT 0,
+        `access_tier` VARCHAR(20) NOT NULL DEFAULT 'subscriber',
+        `is_hidden_takedown` TINYINT(1) NOT NULL DEFAULT 0,
+        `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (`videos_id`),
+        KEY `idx_cp_meta_sample` (`is_sample`),
+        KEY `idx_cp_meta_hero` (`is_featured_hero`),
+        KEY `idx_cp_meta_top10` (`top10_rank`),
+        KEY `idx_cp_meta_takedown` (`is_hidden_takedown`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+);
+$mysqli->query(
+    "CREATE TABLE IF NOT EXISTS `custom_platform_user_subscriptions` (
+        `users_id` INT(11) NOT NULL,
+        `expires_at` DATETIME DEFAULT NULL,
+        `notes` VARCHAR(255) DEFAULT NULL,
+        `updated_by` INT(11) DEFAULT NULL,
+        `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (`users_id`),
+        KEY `idx_cp_sub_expires` (`expires_at`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+);
+$mysqli->query(
+    "CREATE TABLE IF NOT EXISTS `custom_platform_webhook_events` (
+        `event_id` VARCHAR(128) NOT NULL,
+        `event_type` VARCHAR(64) NOT NULL,
+        `processed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (`event_id`),
+        KEY `idx_cp_webhook_processed` (`processed_at`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
 );
 
 // 8. Ensure "Active Subscribers" User Group exists

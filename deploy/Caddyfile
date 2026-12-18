@@ -6,6 +6,7 @@
         X-Frame-Options "SAMEORIGIN"
         X-Content-Type-Options "nosniff"
         Referrer-Policy "strict-origin-when-cross-origin"
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; media-src 'self' blob: https:; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self'; font-src 'self' data:; connect-src 'self' blob: https:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'"
         -Server
     }
 
@@ -14,6 +15,21 @@
         path_regexp forbidden (?i)^/(\.env|\.git|deploy/|scripts/|cache/|videos/.*\.(php[0-9a-z]*|phtml|phar|sh|log|sql|bak)$|.*\.(pem|crt|p12|pfx)$)
     }
     respond @forbidden 403
+
+    # CVE-2026-150654 mitigation: block /live and Live plugin routes while live streaming is unused
+    @liveUnused {
+        path_regexp live (?i)^/(live|plugin/Live)(/|$)
+    }
+    respond @liveUnused 403
+
+    # CVE-2026-154350 mitigation: block un-throttled video_password query probes.
+    # Prefer User-Group gating (Active Subscribers + CustomPlatform) over video_password, and pair
+    # production edge deployments with Cloudflare/WAF or Caddy rate_limit (e.g. 20 req/min on /login
+    # and /plugin/CustomizeUser/confirmVideoPassword.php) when compiling Caddy with caddy-ratelimit.
+    @videoPasswordQuery {
+        query video_password=*
+    }
+    respond @videoPasswordQuery 403
 
     # Case-insensitive block on direct unauthenticated raw video downloads (force HLS streaming)
     @rawMedia {
