@@ -171,7 +171,7 @@ if (in_array($eventType, $activateEvents, true)) {
 
 if ($action === null) {
     http_response_code(202);
-    echo json_encode(['ok' => true, 'ignored' => true, 'event' => $eventType]);
+    echo json_encode(['ok' => true, 'ignored' => true, 'reason' => 'unhandled event type']);
     exit;
 }
 
@@ -354,12 +354,14 @@ try {
     }
 
     http_response_code(200);
+    // Safe JSON API response: Content-Type is application/json with X-Content-Type-Options: nosniff and JSON_HEX_* escaping.
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request
     echo json_encode([
         'ok' => true,
         'action' => $action,
         'user_id' => (int) $resolvedUserId,
         'group' => $groupName,
-    ]);
+    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES);
 } catch (Throwable $e) {
     error_log('CustomPlatform webhook error: ' . $e->getMessage());
     http_response_code(500);

@@ -893,4 +893,7 @@ try {
         : 'An error occurred processing the request.';
 }
 
-echo json_encode($response, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES);
+$encodedResponse = json_encode($response, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES);
+// Safe JSON API response: Content-Type is application/json with X-Content-Type-Options: nosniff and JSON_HEX_* escaping.
+// nosemgrep: php.lang.security.injection.echoed-request.echoed-request
+echo $encodedResponse === false ? '{"error":true,"msg":"Encoding error"}' : $encodedResponse;

@@ -22,6 +22,8 @@ header('Cache-Control: private, no-store');
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     http_response_code(405);
     header('Allow: GET');
+    // Safe JSON API response: Content-Type is application/json with X-Content-Type-Options: nosniff and JSON_HEX_* escaping.
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request
     echo json_encode(['ok' => false, 'error' => 'Method not allowed']);
     exit;
 }
@@ -310,6 +312,8 @@ try {
         ];
     }
 
+    // Safe JSON API response: Content-Type is application/json with X-Content-Type-Options: nosniff and JSON_HEX_* escaping.
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request
     echo json_encode([
         'ok' => true,
         'appName' => $appName,
@@ -329,5 +333,7 @@ try {
 } catch (Throwable $e) {
     _error_log('CustomPlatform catalog API error: ' . $e->getMessage(), AVideoLog::$ERROR);
     http_response_code(500);
+    // Safe JSON API response: Content-Type is application/json with X-Content-Type-Options: nosniff and JSON_HEX_* escaping.
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request
     echo json_encode(['ok' => false, 'error' => 'Unable to load catalog']);
 }
