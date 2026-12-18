@@ -17,21 +17,29 @@ header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: private, max-age=30');
 
+function cp_frontend_meta_send_json(array $payload, int $statusCode = 200): void
+{
+    http_response_code($statusCode);
+    $encoded = json_encode(
+        $payload,
+        JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES
+    );
+    // Safe JSON API response: Content-Type is application/json with X-Content-Type-Options: nosniff and JSON_HEX_* escaping.
+    // nosemgrep: php.lang.security.injection.echoed-request.echoed-request
+    echo $encoded === false ? '{"ok":false,"error":"Encoding error"}' : $encoded;
+}
+
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
-    http_response_code(405);
     header('Allow: GET');
-    echo json_encode(['ok' => false, 'error' => 'Method not allowed']);
+    cp_frontend_meta_send_json(['ok' => false, 'error' => 'Method not allowed'], 405);
     exit;
 }
 
-$rawId = $_GET['videos_id'] ?? '';
-$validId = (is_int($rawId) && $rawId > 0) || (is_string($rawId) && ctype_digit($rawId) && (int) $rawId > 0);
-if (!$validId) {
-    http_response_code(400);
-    echo json_encode(['ok' => false, 'error' => 'Invalid videos_id parameter']);
+$videoId = filter_input(INPUT_GET, 'videos_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+if (!is_int($videoId) || $videoId <= 0) {
+    cp_frontend_meta_send_json(['ok' => false, 'error' => 'Invalid videos_id parameter'], 400);
     exit;
 }
-$videoId = (int) $rawId;
 
 try {
     CustomPlatformVideoMeta::ensureTables();
@@ -57,8 +65,7 @@ try {
     }
 
     if (!is_array($row) || (!$isAdmin && !empty($row['is_hidden_takedown']))) {
-        http_response_code(404);
-        echo json_encode(['ok' => false, 'error' => 'Video not found']);
+        cp_frontend_meta_send_json(['ok' => false, 'error' => 'Video not found'], 404);
         exit;
     }
 
@@ -193,7 +200,7 @@ try {
         }
     }
 
-    echo json_encode([
+    cp_frontend_meta_send_json([
         'ok' => true,
         'video' => [
             'id' => (string) ((int) $row['id']),
@@ -217,9 +224,8 @@ try {
             'seasons' => $seasons,
             'related' => $related,
         ],
-    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES);
+    ], 200);
 } catch (Throwable $e) {
     _error_log('CustomPlatform frontend_meta error: ' . $e->getMessage(), AVideoLog::$ERROR);
-    http_response_code(500);
-    echo json_encode(['ok' => false, 'error' => 'Unable to load metadata']);
+    cp_frontend_meta_send_json(['ok' => false, 'error' => 'Unable to load metadata'], 500);
 }
