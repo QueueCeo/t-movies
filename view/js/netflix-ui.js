@@ -21,6 +21,11 @@
     const SEARCH_DEBOUNCE_MS = 250;
     const HERO_PREVIEW_DELAY_MS = 1500;
 
+    // Footer contact links. Fill in your real ones, for example:
+    //   { label: 'WhatsApp', url: 'https://wa.me/2507XXXXXXXX' },
+    //   { label: 'Instagram', url: 'https://instagram.com/your_page' },
+    const FOOTER_LINKS = [];
+
     // -------------------------------------------------------------------------
     // Safe DOM & Guardrail Helpers
     // -------------------------------------------------------------------------
@@ -976,6 +981,8 @@
 
             this.mainEl = el('main', 'nf-main');
             this.root.appendChild(this.mainEl);
+            this._renderFooter();
+            this._renderBottomBar();
 
             // Show skeleton shimmer briefly, then render hydrated rows with smooth poster fade-in
             this._renderSkeletonRows();
@@ -1185,6 +1192,121 @@
             this.navList.querySelectorAll('.nf-nav-link').forEach((btn) => {
                 btn.classList.toggle('is-active', btn.getAttribute('data-nav') === this.activeNav);
             });
+            this._syncBottomBar();
+        }
+
+        // Go to a top-level section (used by the phone bottom bar and the footer)
+        _goNav(label) {
+            this.activeNav = label;
+            this.activeTranslatorFilter = 'All';
+            this._closeSearchOverlay();
+            this._updateNavActive();
+            this._renderStandaloneRows();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // Phone-only bottom bar: Home, Search, My List, Account
+        _renderBottomBar() {
+            const svgNS = 'http://www.w3.org/2000/svg';
+            const icon = (d) => {
+                const svg = document.createElementNS(svgNS, 'svg');
+                svg.setAttribute('viewBox', '0 0 24 24');
+                svg.setAttribute('fill', 'none');
+                svg.setAttribute('stroke', 'currentColor');
+                svg.setAttribute('stroke-width', '2');
+                svg.setAttribute('stroke-linecap', 'round');
+                svg.setAttribute('stroke-linejoin', 'round');
+                svg.setAttribute('aria-hidden', 'true');
+                const path = document.createElementNS(svgNS, 'path');
+                path.setAttribute('d', d);
+                svg.appendChild(path);
+                return svg;
+            };
+            const items = [
+                { key: 'Home', label: 'Home', d: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z', onClick: () => this._goNav('Home') },
+                {
+                    key: 'Search', label: 'Search', d: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16l-4-4',
+                    onClick: () => {
+                        if (this.searchOverlay && this.searchOverlay.classList.contains('is-open')) {
+                            this._closeSearchOverlay();
+                        } else if (this.searchToggleBtn) {
+                            this.searchToggleBtn.click();
+                        }
+                        this._syncBottomBar();
+                    },
+                },
+                { key: 'My List', label: 'My List', d: 'M12 5v14M5 12h14', onClick: () => this._goNav('My List') },
+                {
+                    key: 'Account', label: 'Account', d: 'M20 21a8 8 0 0 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+                    onClick: (e) => {
+                        const avatar = this.navbar && this.navbar.querySelector('.nf-avatar-btn');
+                        if (avatar) {
+                            e.stopPropagation();
+                            avatar.click();
+                        }
+                    },
+                },
+            ];
+            this.bottomBar = el('nav', 'nf-bottom-bar', { 'aria-label': 'Main navigation' });
+            items.forEach((it) => {
+                const btn = el('button', 'nf-bottom-item', { type: 'button', 'data-bottom': it.key });
+                btn.appendChild(icon(it.d));
+                const span = el('span');
+                span.textContent = it.label;
+                btn.appendChild(span);
+                btn.addEventListener('click', it.onClick);
+                this.bottomBar.appendChild(btn);
+            });
+            this.root.appendChild(this.bottomBar);
+            this._syncBottomBar();
+        }
+
+        _syncBottomBar() {
+            if (!this.bottomBar) return;
+            const searchOpen = Boolean(this.searchOverlay && this.searchOverlay.classList.contains('is-open'));
+            this.bottomBar.querySelectorAll('.nf-bottom-item').forEach((btn) => {
+                const key = btn.getAttribute('data-bottom');
+                let active = false;
+                if (key === 'Search') active = searchOpen;
+                else if (key === 'Home' || key === 'My List') active = !searchOpen && this.activeNav === key;
+                btn.classList.toggle('is-active', active);
+            });
+        }
+
+        _renderFooter() {
+            const footer = el('footer', 'nf-footer');
+            const top = el('div', 'nf-footer-top');
+
+            const brand = el('div', 'nf-footer-brand');
+            const name = el('strong');
+            name.textContent = this.appName;
+            const tagline = el('p');
+            tagline.textContent = 'Watch movies and series anytime, anywhere.';
+            brand.appendChild(name);
+            brand.appendChild(tagline);
+
+            const links = el('nav', 'nf-footer-links', { 'aria-label': 'Footer' });
+            ['Home', 'Movies', 'Series', 'My List'].forEach((label) => {
+                const b = el('button', 'nf-footer-link', { type: 'button' });
+                b.textContent = label;
+                b.addEventListener('click', () => this._goNav(label));
+                links.appendChild(b);
+            });
+            FOOTER_LINKS.forEach((lnk) => {
+                const safe = sanitizeUrl(lnk && lnk.url);
+                if (!safe || !lnk.label) return;
+                const a = el('a', 'nf-footer-link', { href: safe, target: '_blank', rel: 'noopener noreferrer' });
+                a.textContent = String(lnk.label);
+                links.appendChild(a);
+            });
+
+            top.appendChild(brand);
+            top.appendChild(links);
+            const copy = el('p', 'nf-footer-copy');
+            copy.textContent = `\u00A9 ${new Date().getFullYear()} ${this.appName}. All rights reserved.`;
+            footer.appendChild(top);
+            footer.appendChild(copy);
+            this.root.appendChild(footer);
         }
 
         // Feature 8: Instant Search Overlay + Filter Chips
@@ -1233,6 +1355,7 @@
             this.searchOverlay.classList.add('is-open');
             this.searchOverlay.setAttribute('aria-hidden', 'false');
             this._renderSearchResults();
+            this._syncBottomBar();
         }
 
         _closeSearchOverlay() {
@@ -1240,6 +1363,7 @@
             this.searchInput.value = '';
             this.searchOverlay.classList.remove('is-open');
             this.searchOverlay.setAttribute('aria-hidden', 'true');
+            this._syncBottomBar();
         }
 
         _renderSearchResults() {
@@ -1469,7 +1593,8 @@
                     return (b.views || 0) - (a.views || 0);
                 })
                 .slice(0, 10);
-            if (top10.length > 0 && this.activeTranslatorFilter === 'All' && this.activeNav === 'Home') {
+            // Only show "Top 10" once there are at least 3 titles, so a new catalog doesn't look empty
+            if (top10.length >= 3 && this.activeTranslatorFilter === 'All' && this.activeNav === 'Home') {
                 this.mainEl.appendChild(this._buildCarouselRow({
                     id: 'top10',
                     title: 'Top 10 in Rwanda Today',

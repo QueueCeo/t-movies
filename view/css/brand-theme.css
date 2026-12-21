@@ -1817,3 +1817,144 @@ body.qm-netflix-home {
         font-size: 0.95rem;
     }
 }
+/* ==========================================================================
+ * PHONE BOTTOM BAR, FOOTER, PHONE SEARCH FIX
+ * ========================================================================== */
+.nf-bottom-bar {
+    display: none;
+}
+
+.nf-footer {
+    position: relative;
+    z-index: 6;
+    margin-top: 24px;
+    padding: 36px 4% 40px;
+    border-top: 1px solid var(--brand-border);
+    background: linear-gradient(180deg, rgba(11, 15, 23, 0) 0%, rgba(8, 11, 18, 0.9) 100%);
+    color: var(--brand-muted);
+}
+
+.nf-footer-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+}
+
+.nf-footer-brand strong {
+    color: var(--brand-text);
+    font-size: 1.15rem;
+    letter-spacing: -0.01em;
+}
+
+.nf-footer-brand p {
+    margin: 6px 0 0;
+    font-size: 0.9rem;
+}
+
+.nf-footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+}
+
+.nf-footer-link {
+    background: transparent;
+    border: 0;
+    padding: 4px 0;
+    color: #D1D5DB;
+    font-size: 0.92rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 160ms ease;
+}
+
+.nf-footer-link:hover {
+    color: var(--brand-text);
+}
+
+.nf-footer-copy {
+    margin: 28px 0 0;
+    font-size: 0.8rem;
+}
+
+@media (max-width: 768px) {
+    /* The hidden search box used to keep its width and push the profile button off-screen */
+    .nf-search-wrap > .nf-icon-btn {
+        display: none;
+    }
+    .nf-search-box {
+        position: fixed;
+        top: 8px;
+        left: 12px;
+        right: 12px;
+        z-index: 5;
+        padding: 8px 12px;
+        background: rgba(20, 26, 38, 0.98);
+        transform-origin: center top;
+        transform: scaleY(0.6);
+    }
+    .nf-search-wrap.is-open .nf-search-box {
+        transform: scaleY(1);
+    }
+    .nf-search-input {
+        flex: 1;
+        width: 100%;
+        font-size: 1rem;
+    }
+    .nf-search-input:focus-visible {
+        outline: none !important;
+        transform: none;
+    }
+    .nf-search-overlay {
+        inset: 60px 0 68px 0;
+    }
+
+    .nf-bottom-bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 890;
+        display: flex;
+        justify-content: space-around;
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+        background: rgba(11, 15, 23, 0.96);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid var(--brand-border);
+    }
+    .nf-bottom-item {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        padding: 6px 0;
+        background: transparent;
+        border: 0;
+        color: var(--brand-muted);
+        font-size: 0.7rem;
+        font-weight: 600;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .nf-bottom-item svg {
+        width: 22px;
+        height: 22px;
+    }
+    .nf-bottom-item.is-active {
+        color: var(--brand-text);
+    }
+    .nf-bottom-item.is-active svg {
+        stroke: var(--brand-primary);
+    }
+    .nf-footer {
+        padding-bottom: 96px;
+    }
+    .nf-toast {
+        bottom: 84px;
+    }
+}
