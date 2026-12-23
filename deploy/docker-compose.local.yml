@@ -9,6 +9,7 @@ services:
       - ../videos:/var/www/html/videos
       - ../brand.json:/var/www/html/brand.json:ro
       - ../manifest.json:/var/www/html/manifest.json:ro
+      - ../sw-queue.js:/var/www/html/sw-queue.js:ro
       - ../.htaccess:/var/www/html/.htaccess:ro
       - ./apache-web.conf:/etc/apache2/sites-available/000-default.conf:ro
       - ./apache-local.conf:/etc/apache2/conf-enabled/99-local-virtiofs.conf:ro
@@ -19,6 +20,7 @@ services:
       - ../view/css/brand-theme.css:/var/www/html/view/css/brand-theme.css:ro
       - ../view/js/netflix-ui.js:/var/www/html/view/js/netflix-ui.js:ro
       - ../view/js/netflix-player.js:/var/www/html/view/js/netflix-player.js:ro
+      - ../view/js/offline-vault.js:/var/www/html/view/js/offline-vault.js:ro
       - ../view/img/brand:/var/www/html/view/img/brand:ro
       - ../plugin/CustomPlatform:/var/www/html/plugin/CustomPlatform:ro
       - ../scripts:/var/www/html/scripts:ro

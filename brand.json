@@ -12,5 +12,42 @@
     "Comedy"
   ],
   "require_login_to_watch": true,
-  "allow_raw_downloads": false
+  "require_email_verification": false,
+  "free_requires_login": false,
+  "allow_raw_downloads": false,
+  "currency": "RWF",
+  "offline_max_titles": 5,
+  "offline_max_days": 7,
+  "plans": {
+    "daily": {
+      "code": "daily",
+      "name": "Daily Pass",
+      "price": 500,
+      "currency": "RWF",
+      "duration_days": 1,
+      "max_devices": 1,
+      "badge": "24 HOURS",
+      "tagline": "Full HD streaming for 24 hours on 1 device"
+    },
+    "weekly": {
+      "code": "weekly",
+      "name": "Weekly Pass",
+      "price": 3000,
+      "currency": "RWF",
+      "duration_days": 7,
+      "max_devices": 1,
+      "badge": "POPULAR",
+      "tagline": "7 days of unlimited movies & series on 1 device"
+    },
+    "monthly": {
+      "code": "monthly",
+      "name": "Monthly Pass",
+      "price": 10000,
+      "currency": "RWF",
+      "duration_days": 30,
+      "max_devices": 2,
+      "badge": "BEST VALUE",
+      "tagline": "30 days unlimited + watch on 2 devices at once"
+    }
+  }
 }

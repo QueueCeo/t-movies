@@ -1927,6 +1927,429 @@ body.qm-netflix-home {{
         animation: none !important;
     }}
 }}
+
+/* ==========================================================================
+ * UI POLISH (preserved across brand regeneration)
+ * ========================================================================== */
+.nf-app,
+.nf-app *,
+.nf-portal,
+.nf-portal *,
+.nf-modal,
+.nf-modal *,
+.nf-player,
+.nf-player * {{
+    font-family: var(--brand-font);
+}}
+
+.nf-app button,
+.nf-app input,
+.nf-app select {{
+    font-family: inherit;
+}}
+
+.nf-brand-logo {{
+    height: 46px;
+    max-width: 190px;
+    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.55));
+}}
+
+.nf-brand-link {{
+    font-size: 1.15rem;
+}}
+
+.nf-nav-link {{
+    font-size: 0.95rem;
+}}
+
+.nf-hero-content {{
+    max-width: 720px;
+    padding-bottom: 84px;
+}}
+
+.nf-hero-title {{
+    font-size: clamp(2.2rem, 5vw, 4rem);
+    letter-spacing: -0.025em;
+    text-transform: none;
+}}
+
+.nf-hero-synopsis {{
+    font-size: 1.08rem;
+    line-height: 1.55;
+    max-width: 62ch;
+    -webkit-line-clamp: 3;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.7);
+}}
+
+.nf-hero-meta {{
+    font-size: 0.92rem;
+}}
+
+.nf-btn-play,
+.nf-btn-glass {{
+    padding: 13px 28px;
+    border-radius: 10px;
+}}
+
+.nf-row-title {{
+    font-size: 1.3rem;
+    letter-spacing: -0.01em;
+}}
+
+@media (max-width: 600px) {{
+    .nf-navbar {{
+        height: 60px;
+    }}
+    .nf-brand-logo {{
+        height: 38px;
+        max-width: 150px;
+    }}
+    .nf-hero {{
+        min-height: 470px;
+    }}
+    .nf-hero-content {{
+        padding-bottom: 52px;
+    }}
+    .nf-hero-synopsis {{
+        font-size: 0.98rem;
+        -webkit-line-clamp: 3;
+    }}
+    .nf-hero-mute-wrap {{
+        bottom: auto;
+        top: 76px;
+        right: 4%;
+        gap: 8px;
+    }}
+    .nf-hero-actions {{
+        flex-wrap: wrap;
+        gap: 10px;
+    }}
+    .nf-btn-play,
+    .nf-btn-glass {{
+        padding: 10px 18px;
+        font-size: 0.95rem;
+    }}
+}}
+
+/* ==========================================================================
+ * PHONE BOTTOM BAR, FOOTER, PHONE SEARCH FIX
+ * ========================================================================== */
+.nf-bottom-bar {{
+    display: none;
+}}
+
+.nf-footer {{
+    position: relative;
+    z-index: 6;
+    margin-top: 24px;
+    padding: 36px 4% 40px;
+    border-top: 1px solid var(--brand-border);
+    background: linear-gradient(180deg, rgba(11, 15, 23, 0) 0%, rgba(8, 11, 18, 0.9) 100%);
+    color: var(--brand-muted);
+}}
+
+.nf-footer-top {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+}}
+
+.nf-footer-brand strong {{
+    color: var(--brand-text);
+    font-size: 1.15rem;
+    letter-spacing: -0.01em;
+}}
+
+.nf-footer-brand p {{
+    margin: 6px 0 0;
+    font-size: 0.9rem;
+}}
+
+.nf-footer-links {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+}}
+
+.nf-footer-link {{
+    background: transparent;
+    border: 0;
+    padding: 4px 0;
+    color: #D1D5DB;
+    font-size: 0.92rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 160ms ease;
+}}
+
+.nf-footer-link:hover {{
+    color: var(--brand-text);
+}}
+
+.nf-footer-copy {{
+    margin: 28px 0 0;
+    font-size: 0.8rem;
+}}
+
+@media (max-width: 768px) {{
+    .nf-search-wrap > .nf-icon-btn {{
+        display: none;
+    }}
+    .nf-search-box {{
+        position: fixed;
+        top: 8px;
+        left: 12px;
+        right: 12px;
+        z-index: 5;
+        padding: 8px 12px;
+        background: rgba(20, 26, 38, 0.98);
+        transform-origin: center top;
+        transform: scaleY(0.6);
+    }}
+    .nf-search-wrap.is-open .nf-search-box {{
+        transform: scaleY(1);
+    }}
+    .nf-search-input {{
+        flex: 1;
+        width: 100%;
+        font-size: 1rem;
+    }}
+    .nf-search-input:focus-visible {{
+        outline: none !important;
+        transform: none;
+    }}
+    .nf-search-overlay {{
+        inset: 60px 0 68px 0;
+    }}
+
+    .nf-bottom-bar {{
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 890;
+        display: flex;
+        justify-content: space-around;
+        padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+        background: rgba(11, 15, 23, 0.96);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid var(--brand-border);
+    }}
+    .nf-bottom-item {{
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        padding: 6px 0;
+        background: transparent;
+        border: 0;
+        color: var(--brand-muted);
+        font-size: 0.7rem;
+        font-weight: 600;
+        cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+    }}
+    .nf-bottom-item svg {{
+        width: 22px;
+        height: 22px;
+    }}
+    .nf-bottom-item.is-active {{
+        color: var(--brand-text);
+    }}
+    .nf-bottom-item.is-active svg {{
+        stroke: var(--brand-primary);
+    }}
+    .nf-footer {{
+        padding-bottom: 96px;
+    }}
+    .nf-toast {{
+        bottom: 84px;
+    }}
+}}
+
+/* ==========================================================================
+ * FREE / PREMIUM TIER PILLS, OFFLINE VAULT DOWNLOADS & DEVICE LIMIT MODAL
+ * ========================================================================== */
+.nf-badge--free {{
+    background: linear-gradient(135deg, #059669, #10B981);
+    border-color: rgba(167, 243, 208, 0.45);
+    color: #FFFFFF;
+}}
+
+.nf-badge--premium {{
+    background: linear-gradient(135deg, var(--brand-primary), #D97706);
+    border-color: rgba(253, 230, 138, 0.45);
+    color: #FFFFFF;
+}}
+
+.nf-offline-btn,
+.nf-offline-cancel {{
+    padding: 10px 18px;
+    font-size: 0.88rem;
+}}
+
+.nf-offline-progress {{
+    width: 100%;
+    max-width: 360px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+}}
+
+.nf-offline-progress-fill {{
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--brand-primary), var(--brand-accent));
+    transition: width 180ms ease;
+}}
+
+.nf-player-offline-btn {{
+    padding: 7px 14px;
+    font-size: 0.82rem;
+}}
+
+.nf-downloads-section {{
+    padding-top: 20px;
+}}
+
+.nf-downloads-note {{
+    margin: -4px 0 20px;
+    color: var(--brand-muted);
+    font-size: 0.9rem;
+}}
+
+.nf-downloads-grid {{
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 18px;
+}}
+
+.nf-downloads-card {{
+    background: var(--brand-surface);
+    border: 1px solid var(--brand-border);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}}
+
+.nf-downloads-thumb {{
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #0B0F17;
+    overflow: hidden;
+}}
+
+.nf-downloads-thumb img {{
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}}
+
+.nf-downloads-body {{
+    padding: 14px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}}
+
+.nf-downloads-title {{
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 800;
+    color: var(--brand-text);
+}}
+
+.nf-downloads-meta {{
+    font-size: 0.8rem;
+    color: var(--brand-muted);
+}}
+
+.nf-downloads-actions {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+}}
+
+.nf-player-notice-backdrop {{
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(5, 8, 15, 0.86);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms ease;
+}}
+
+.nf-player-notice-backdrop.is-open {{
+    opacity: 1;
+    pointer-events: auto;
+}}
+
+.nf-player-notice-card {{
+    width: 100%;
+    max-width: 520px;
+    background: var(--brand-surface);
+    border: 1px solid var(--brand-border);
+    border-radius: 16px;
+    padding: 26px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}}
+
+.nf-player-notice-title {{
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 900;
+    color: var(--brand-text);
+}}
+
+.nf-player-notice-msg {{
+    margin: 0;
+    color: #D1D5DB;
+    line-height: 1.55;
+    font-size: 0.94rem;
+}}
+
+.nf-player-notice-devices {{
+    margin: 0;
+    padding: 10px 14px 10px 28px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--brand-border);
+    border-radius: 10px;
+    color: #E5E7EB;
+    font-size: 0.86rem;
+}}
+
+.nf-player-notice-actions {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 4px;
+}}
+
+.nf-player-notice-actions a {{
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}}
 """
 
 

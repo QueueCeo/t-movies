@@ -494,9 +494,25 @@
                     tdCat.textContent = v.category_name;
 
                     const tdTier = el('td');
-                    const tierPill = el('span', v.access_tier === 'free' ? 'qma-pill qma-pill--live' : 'qma-pill qma-pill--muted');
-                    tierPill.textContent = v.access_tier === 'free' ? 'Free' : 'Subscribers';
-                    tdTier.appendChild(tierPill);
+                    const isFree = String(v.access_tier || '').toLowerCase() === 'free';
+                    const tierBtn = el('button', 'qma-btn qma-btn--sm ' + (isFree ? 'qma-pill--live' : 'qma-pill--sample'), {
+                        type: 'button',
+                        title: isFree ? 'Click to switch to PREMIUM (Subscribers Only)' : 'Click to switch to FREE (Anyone can watch)',
+                        'aria-label': `Toggle access tier for ${v.title} (currently ${isFree ? 'FREE' : 'PREMIUM'})`,
+                    });
+                    tierBtn.textContent = isFree ? 'FREE' : 'PREMIUM';
+                    tierBtn.addEventListener('click', async () => {
+                        const nextTier = isFree ? 'premium' : 'free';
+                        try {
+                            const res = await this.apiPost('set_access_tier', {
+                                videos_id: v.id,
+                                access_tier: nextTier,
+                            });
+                            this.showToast(res.msg || `Access tier set to ${nextTier.toUpperCase()}.`);
+                            await this.loadAll();
+                        } catch (err) { this.showToast(err.message); }
+                    });
+                    tdTier.appendChild(tierBtn);
 
                     const tdStatus = el('td');
                     const statusWrap = el('div', 'qma-actions');
@@ -635,11 +651,15 @@
 
             const transIn = el('input', 'qma-input', { type: 'text', name: 'translator_name', placeholder: 'e.g. Rocky, Sankara, PK', value: v.translator_name || '' });
 
-            const tierSel = el('select', 'qma-select', { name: 'access_tier' });
-            [['subscriber', 'Subscribers Only'], ['free', 'Free']].forEach(([val, lbl]) => {
+            const tierSel = el('select', 'qma-select', { name: 'access_tier', required: '' });
+            const currentTier = String(v.access_tier || 'premium').toLowerCase() === 'free' ? 'free' : 'premium';
+            [
+                ['premium', 'PREMIUM — Requires active Daily/Weekly/Monthly pass'],
+                ['free', 'FREE — Anyone can watch (no account required)'],
+            ].forEach(([val, lbl]) => {
                 const o = el('option', '', { value: val });
                 o.textContent = lbl;
-                if ((v.access_tier || 'subscriber') === val) o.selected = true;
+                if (currentTier === val) o.selected = true;
                 tierSel.appendChild(o);
             });
 
@@ -653,7 +673,7 @@
             addField('Description / Synopsis', descIn, true);
             addField('Category', catSel, false);
             addField('Translator / Narrator', transIn, false);
-            addField('Access Tier', tierSel, false);
+            addField('Access Tier *', tierSel, true);
             addField('Skip Intro Start (sec)', introStartIn, false);
             addField('Skip Intro End (sec)', introEndIn, false);
             addField('Poster Image (JPG / PNG / WebP, max 10MB)', posterIn, false);

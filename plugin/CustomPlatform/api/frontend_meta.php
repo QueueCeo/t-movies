@@ -11,6 +11,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__, 3) . '/videos/configuration.php';
+require_once dirname(__DIR__) . '/config/plans.php';
 require_once dirname(__DIR__) . '/Objects/VideoMeta.php';
 require_once dirname(__DIR__) . '/CustomPlatform.php';
 
@@ -97,6 +98,8 @@ try {
     $cleanTitle = trim((string) ($row['clean_title'] ?? ''));
     $fn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($row['filename'] ?? ''));
 
+    $deviceId = CustomPlatformVideoMeta::resolveDeviceId(true);
+    $accessTier = CustomPlatformVideoMeta::normalizeAccessTier($row['access_tier'] ?? null);
     $canPlayNow = $cpPlugin->userCanWatchVideo($userId, $videoId) !== -1;
 
     $backdrop = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}.jpg"))
@@ -106,8 +109,9 @@ try {
         ? ($rootUrl . "videos/{$fn}/{$fn}_portrait.jpg")
         : $backdrop;
     $entryPlaylist = $fn !== '' ? CustomPlatformVideoMeta::resolveVideoEntryPlaylist($videosDir, $fn) : '';
+    $signDev = ($accessTier === CustomPlatformVideoMeta::ACCESS_PREMIUM && $userId > 0) ? $deviceId : '';
     $streamUrl = ($canPlayNow && $entryPlaylist !== '')
-        ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $videoId, $userId, $entryPlaylist)
+        ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $videoId, $userId, $entryPlaylist, 7200, $signDev)
         : '';
 
     // Related titles from same category (strictly excludes hidden takedowns & never leaks videoUrl to unauthorized callers)
@@ -233,7 +237,7 @@ try {
             'translator' => $translator,
             'introStart' => (int) ($row['intro_start_sec'] ?? 0),
             'introEnd' => (int) ($row['intro_end_sec'] ?? 0),
-            'accessTier' => (string) ($row['access_tier'] ?? 'subscriber'),
+            'accessTier' => $accessTier,
             'canPlayNow' => $canPlayNow,
             'isSample' => !empty($row['is_sample']),
             'top10Rank' => isset($row['top10_rank']) && $row['top10_rank'] !== null ? (int) $row['top10_rank'] : null,

@@ -13,6 +13,7 @@ declare(strict_types=1);
  */
 
 require_once dirname(__DIR__, 3) . '/videos/configuration.php';
+require_once dirname(__DIR__) . '/config/plans.php';
 require_once dirname(__DIR__) . '/Objects/VideoMeta.php';
 require_once dirname(__DIR__) . '/CustomPlatform.php';
 
@@ -71,7 +72,10 @@ try {
     $filterCat = trim(strip_tags((string) (filter_input(INPUT_GET, 'category', FILTER_DEFAULT) ?? '')));
     $filterQuery = trim(strip_tags((string) (filter_input(INPUT_GET, 'q', FILTER_DEFAULT) ?? '')));
 
-    // Check if logged-in user is in Active Subscribers group (or admin)
+    // Check if logged-in user has an active unexpired subscription (or admin)
+    $deviceId = CustomPlatformVideoMeta::resolveDeviceId(true);
+    $freeRequiresLogin = CustomPlatformPlans::freeRequiresLogin();
+    $subRow = ($isLoggedIn && $userId > 0) ? CustomPlatformVideoMeta::getUserSubscription($userId) : null;
     $isSubscriber = $isAdmin;
     if ($isLoggedIn && !$isAdmin) {
         $subRes = sqlDAL::readSql(
@@ -82,12 +86,15 @@ try {
             [$userId],
             true
         );
-        $subRow = $subRes ? sqlDAL::fetchAssoc($subRes) : null;
+        $inGroup = $subRes && sqlDAL::fetchAssoc($subRes);
         if ($subRes) {
             sqlDAL::close($subRes);
         }
-        $isSubscriber = is_array($subRow) && !CustomPlatformVideoMeta::isSubscriptionExpired($userId);
+        $isSubscriber = CustomPlatformVideoMeta::isSubscriptionActive($userId)
+            || ($inGroup && !CustomPlatformVideoMeta::isSubscriptionExpired($userId));
     }
+    $maxDevices = $isAdmin ? 99 : ($isLoggedIn ? CustomPlatformVideoMeta::getMaxDevicesForUser($userId) : 1);
+    $subPlanCode = is_array($subRow) ? (string) ($subRow['plan_code'] ?? '') : '';
 
     // 45-second server-side cache for PUBLIC catalog metadata only (zero user state, zero stream URLs)
     $cacheFile = $videosDir . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'cp_public_catalog_v1.json';
@@ -287,15 +294,12 @@ try {
         return $d !== '' ? $d : 'HD';
     };
 
-    $canAccessTier = static function (string $tier) use ($requireLoginToWatch, $isLoggedIn, $isSubscriber): bool {
-        $normalized = in_array($tier, ['free', 'subscriber'], true) ? $tier : 'subscriber';
-        if ($requireLoginToWatch && !$isLoggedIn) {
-            return false;
+    $canAccessTier = static function (string $tier) use ($freeRequiresLogin, $isLoggedIn, $isSubscriber): bool {
+        $normalized = CustomPlatformVideoMeta::normalizeAccessTier($tier);
+        if ($normalized === CustomPlatformVideoMeta::ACCESS_FREE) {
+            return !$freeRequiresLogin || $isLoggedIn;
         }
-        if ($normalized === 'subscriber' && !$isSubscriber) {
-            return false;
-        }
-        return true;
+        return $isLoggedIn && $isSubscriber;
     };
 
     $translatorsFound = $configuredTranslators;
@@ -339,15 +343,15 @@ try {
         $translator = (string) ($row['translator'] ?? '');
         $catName = (string) ($row['category_name'] ?? 'Cinema');
 
-        $accessTier = in_array($row['access_tier'] ?? '', ['free', 'subscriber'], true)
-            ? (string) $row['access_tier']
-            : 'subscriber';
+        $accessTier = CustomPlatformVideoMeta::normalizeAccessTier($row['access_tier'] ?? null);
         $canPlayNow = $canAccessTier($accessTier);
 
-        // STRICT PAYWALL GATE: NEVER return videoUrl unless $canPlayNow === true; always sign via stream.php
+        // STRICT PAYWALL GATE: FREE titles return signed guest stream URL; PREMIUM returns signed URL ONLY for active subscribers
         $entryPlaylist = (string) ($row['entry_playlist'] ?? '');
+        $signUid = $accessTier === CustomPlatformVideoMeta::ACCESS_FREE ? $userId : $userId;
+        $signDev = ($accessTier === CustomPlatformVideoMeta::ACCESS_PREMIUM && $userId > 0) ? $deviceId : '';
         $streamUrl = ($canPlayNow && $entryPlaylist !== '')
-            ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $vid, $userId, $entryPlaylist)
+            ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $vid, $signUid, $entryPlaylist, 7200, $signDev)
             : '';
 
         $created = (string) ($row['created'] ?? '');
@@ -376,10 +380,12 @@ try {
                 $signedEps = [];
                 foreach ($rawEps as $ep) {
                     $epId = (int) ($ep['id'] ?? 0);
-                    $epCanPlay = $canAccessTier((string) ($ep['access_tier'] ?? 'subscriber'));
+                    $epTier = CustomPlatformVideoMeta::normalizeAccessTier($ep['access_tier'] ?? null);
+                    $epCanPlay = $canAccessTier($epTier);
                     $epPl = (string) ($ep['entry_playlist'] ?? '');
+                    $epDev = ($epTier === CustomPlatformVideoMeta::ACCESS_PREMIUM && $userId > 0) ? $deviceId : '';
                     $epUrl = ($epCanPlay && $epId > 0 && $epPl !== '')
-                        ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $epId, $userId, $epPl)
+                        ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $epId, $userId, $epPl, 7200, $epDev)
                         : '';
                     $signedEps[] = [
                         'id' => $epId,
@@ -415,7 +421,7 @@ try {
             'year' => $year,
             'duration' => $formatDuration((string) ($row['duration'] ?? ''), $durSec),
             'durationSec' => $durSec,
-            'rating' => $accessTier === 'free' ? 'FREE' : 'VIP',
+            'rating' => $accessTier === 'free' ? 'FREE' : 'PREMIUM',
             'translator' => $translator,
             'isNew' => $isNew,
             'isSample' => !empty($row['is_sample']),
@@ -452,10 +458,17 @@ try {
         'isLoggedIn' => $isLoggedIn,
         'isAdmin' => $isAdmin,
         'isSubscriber' => $isSubscriber,
+        'subscriptionPlan' => $subPlanCode,
+        'maxDevices' => $maxDevices,
+        'deviceId' => $deviceId,
         'userName' => $userName,
         'requireLoginToWatch' => $requireLoginToWatch,
+        'freeRequiresLogin' => $freeRequiresLogin,
+        'offlineMaxTitles' => CustomPlatformPlans::offlineMaxTitles(),
         'loginUrl' => $rootUrl . 'user',
         'subscribeUrl' => $rootUrl . ltrim($paywallPath, '/'),
+        'heartbeatEndpoint' => $rootUrl . 'plugin/CustomPlatform/api/stream_heartbeat.php',
+        'offlineKeyEndpoint' => $rootUrl . 'plugin/CustomPlatform/api/offline_key.php',
         'adminUrl' => $isAdmin ? ($rootUrl . 'plugin/CustomPlatform/admin/') : '',
         'myListIds' => array_values(array_unique($myListIds)),
         'csrfToken' => $isLoggedIn && function_exists('getToken') ? getToken(300) : '',

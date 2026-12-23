@@ -52,6 +52,12 @@
     }
     respond @rawAndHlsMedia 403
 
+    # Route /signUp cleanly to hardened Queue Movies signup form (preserving query string)
+    @signupPath {
+        path_regexp signup (?i)^/signUp/?$
+    }
+    rewrite @signupPath /plugin/CustomPlatform/signup.php
+
     reverse_proxy avideo-web:80 {
         header_up X-Real-IP {remote_host}
         header_up X-Forwarded-Proto https
