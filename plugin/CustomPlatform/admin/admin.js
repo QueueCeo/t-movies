@@ -499,9 +499,24 @@
                     tdTier.appendChild(tierPill);
 
                     const tdStatus = el('td');
+                    const statusWrap = el('div', 'qma-actions');
                     const stPill = el('span', v.is_hidden ? 'qma-pill qma-pill--hidden' : 'qma-pill qma-pill--live');
                     stPill.textContent = v.is_hidden ? 'Hidden' : 'Live';
-                    tdStatus.appendChild(stPill);
+                    statusWrap.appendChild(stPill);
+
+                    const encMap = {
+                        ready: ['HLS Ready', 'qma-pill--live'],
+                        queued: ['Queued', 'qma-pill--sample'],
+                        encoding: ['Encoding…', 'qma-pill--accent'],
+                        failed: ['Encode Failed', 'qma-pill--hidden'],
+                    };
+                    const encKey = String(v.encode_status || '').toLowerCase();
+                    if (encMap[encKey]) {
+                        const encPill = el('span', 'qma-pill ' + encMap[encKey][1], v.encode_error ? { title: v.encode_error } : undefined);
+                        encPill.textContent = encMap[encKey][0];
+                        statusWrap.appendChild(encPill);
+                    }
+                    tdStatus.appendChild(statusWrap);
 
                     const tdPin = el('td');
                     const pinRow = el('div', 'qma-actions');

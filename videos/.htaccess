@@ -1,4 +1,4 @@
-# version 99.0
+# version 99.1
 # Hardened videos/ directory protection (version >= 5.3 prevents adminSecurityCheck overwrite)
 Options -Indexes
 
@@ -13,9 +13,9 @@ Options -Indexes
     </IfModule>
 </FilesMatch>
 
-# Block direct unauthenticated downloads of raw video files;
-# playback must flow through authenticated HLS (.m3u8 / .ts) streams.
-<FilesMatch "\.(?i:mp4|mov|mkv|avi|webm|flv)$">
+# Block direct unauthenticated access to raw media AND static HLS playlists/segments;
+# playback flows strictly through HMAC-signed /plugin/CustomPlatform/stream.php.
+<FilesMatch "\.(?i:mp4|mov|mkv|avi|webm|flv|m3u8|ts)$">
     <IfModule !authz_core_module>
         Order Allow,Deny
         Deny from all

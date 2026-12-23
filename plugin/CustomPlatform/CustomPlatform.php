@@ -57,7 +57,7 @@ class CustomPlatform extends PluginAbstract
         $obj->translatorsList = 'Rocky,Sankara,PK,Junior Giti';
         $obj->showTranslatorBadge = true;
         $obj->enableNetflixFrontend = true;
-        $obj->paywallPath = '/user';
+        $obj->paywallPath = '/plugin/CustomPlatform/subscribe.php';
         return $obj;
     }
 
@@ -271,6 +271,7 @@ class CustomPlatform extends PluginAbstract
                 'logoUrl' => $rootUrl . 'view/img/brand/logo-navbar.png',
                 'fallbackLogoUrl' => $rootUrl . 'brand/logo.png',
                 'loginUrl' => $rootUrl . 'user',
+                'subscribeUrl' => $rootUrl . ltrim((string) ($cfg->paywallPath ?? '/plugin/CustomPlatform/subscribe.php'), '/'),
                 'logoutUrl' => $rootUrl . 'logoff',
                 'uploadUrl' => $rootUrl . 'mvideos',
                 'adminUrl' => $isAdmin ? ($rootUrl . 'plugin/CustomPlatform/admin/') : '',

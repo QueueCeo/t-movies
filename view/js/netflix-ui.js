@@ -896,12 +896,14 @@
                 row.addEventListener('click', () => {
                     this.closeMoreInfo();
                     this.playItem(seriesItem, {
+                        episodeVideoId: ep.id,
                         streamUrl: ep.videoUrl || seriesItem.videoUrl,
                         episodeLabel: `S${seasonNumber}:E${ep.number} • ${ep.title}`,
                         nextEpisode: nextEp ? Object.assign({}, nextEp, {
                             thumb: sanitizeUrl(nextEp.thumb || '') || createPosterBlobUrl(seriesItem, false),
                         }) : null,
                         onNextEpisode: (nxt) => this.playItem(seriesItem, {
+                            episodeVideoId: nxt.id,
                             streamUrl: nxt.videoUrl || seriesItem.videoUrl,
                             episodeLabel: `S${seasonNumber}:E${nxt.number} • ${nxt.title}`,
                         }),
@@ -929,12 +931,14 @@
 
             // Enforce require_login_to_watch / subscriber gate cleanly on Play (browsing stays open)
             if (!this.isStandalone && item.canPlayNow === false) {
-                const loginTarget = sanitizeUrl(this.config.loginUrl || '/user') || '/user';
+                const targetUrl = this.config.isLoggedIn
+                    ? (sanitizeUrl(this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php') || '/plugin/CustomPlatform/subscribe.php')
+                    : (sanitizeUrl(this.config.loginUrl || '/user') || '/user');
                 this.showToast(this.config.isLoggedIn
                     ? 'Active Subscriber plan required to watch this title'
                     : 'Sign in to watch on Queue Movies');
                 setTimeout(() => {
-                    window.location.href = loginTarget;
+                    window.location.href = targetUrl;
                 }, 420);
                 return;
             }
@@ -1292,6 +1296,23 @@
                 b.addEventListener('click', () => this._goNav(label));
                 links.appendChild(b);
             });
+            if (!this.isStandalone) {
+                const legalLinks = [
+                    { label: 'Subscribe', url: this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php' },
+                    { label: 'About', url: '/plugin/CustomPlatform/pages/about.php' },
+                    { label: 'Terms', url: '/plugin/CustomPlatform/pages/terms.php' },
+                    { label: 'Privacy', url: '/plugin/CustomPlatform/pages/privacy.php' },
+                    { label: 'Refunds', url: '/plugin/CustomPlatform/pages/refunds.php' },
+                    { label: 'DMCA', url: '/plugin/CustomPlatform/pages/dmca.php' },
+                ];
+                legalLinks.forEach((lnk) => {
+                    const safe = sanitizeUrl(lnk.url);
+                    if (!safe) return;
+                    const a = el('a', 'nf-footer-link', { href: safe });
+                    a.textContent = lnk.label;
+                    links.appendChild(a);
+                });
+            }
             FOOTER_LINKS.forEach((lnk) => {
                 const safe = sanitizeUrl(lnk && lnk.url);
                 if (!safe || !lnk.label) return;
@@ -1840,6 +1861,7 @@
                             this.config.userName = payload.userName || '';
                             this.config.adminUrl = payload.adminUrl || '';
                             this.config.loginUrl = payload.loginUrl || this.config.loginUrl;
+                            this.config.subscribeUrl = payload.subscribeUrl || this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php';
                             this.config.categories = Array.isArray(payload.categories) ? payload.categories : this.config.categories;
                             this.csrfToken = payload.csrfToken || '';
                             if (Array.isArray(payload.myListIds)) {

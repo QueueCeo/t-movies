@@ -1,0 +1,26 @@
+# version 99.1
+# Hardened videos/ directory protection (version >= 5.3 prevents adminSecurityCheck overwrite)
+Options -Indexes
+
+# Never execute or serve PHP, shell, log, dump, or environment files from writable videos/
+<FilesMatch "(?i)(\.(php[0-9a-z]*|phtml|phar|pht|sh|log|lock|sql|bak|config|inc|bkp|pem|crt)$|^\.env)">
+    <IfModule !authz_core_module>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+    <IfModule authz_core_module>
+        Require all denied
+    </IfModule>
+</FilesMatch>
+
+# Block direct unauthenticated access to raw media AND static HLS playlists/segments;
+# playback flows strictly through HMAC-signed /plugin/CustomPlatform/stream.php.
+<FilesMatch "\.(?i:mp4|mov|mkv|avi|webm|flv|m3u8|ts)$">
+    <IfModule !authz_core_module>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+    <IfModule authz_core_module>
+        Require all denied
+    </IfModule>
+</FilesMatch>

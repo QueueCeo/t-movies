@@ -2,8 +2,7 @@
 declare(strict_types=1);
 
 /**
- * Shared DB helper for CustomPlatform video metadata, user subscription expiries,
- * and safe 1-click sample catalog cleanup.
+ * Shared DB, media path, HLS signing, and encoding-queue helper for CustomPlatform.
  *
  * Strictly uses parameterized sqlDAL prepared statements (zero raw SQL interpolation).
  */
@@ -11,6 +10,7 @@ class CustomPlatformVideoMeta
 {
     public const ACCESS_FREE = 'free';
     public const ACCESS_SUBSCRIBER = 'subscriber';
+    public const MAX_STREAM_TTL_SEC = 7200; // 2 hours max
 
     private static bool $tablesEnsured = false;
 
@@ -36,25 +36,29 @@ class CustomPlatformVideoMeta
                 KEY `idx_cp_meta_sample` (`is_sample`),
                 KEY `idx_cp_meta_hero` (`is_featured_hero`),
                 KEY `idx_cp_meta_top10` (`top10_rank`),
-                KEY `idx_cp_meta_takedown` (`is_hidden_takedown`)
+                KEY `idx_cp_meta_takedown` (`is_hidden_takedown`),
+                KEY `idx_cp_meta_takedown_hero_rank` (`is_hidden_takedown`, `is_featured_hero`, `top10_rank`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         );
 
         sqlDAL::writeSql(
             "CREATE TABLE IF NOT EXISTS `custom_platform_user_subscriptions` (
                 `users_id` INT(11) NOT NULL,
+                `status` VARCHAR(20) NOT NULL DEFAULT 'active',
                 `expires_at` DATETIME DEFAULT NULL,
                 `notes` VARCHAR(255) DEFAULT NULL,
                 `updated_by` INT(11) DEFAULT NULL,
                 `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                 PRIMARY KEY (`users_id`),
-                KEY `idx_cp_sub_expires` (`expires_at`)
+                KEY `idx_cp_sub_expires` (`expires_at`),
+                KEY `idx_cp_sub_status_expires` (`status`, `expires_at`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         );
 
         sqlDAL::writeSql(
             "CREATE TABLE IF NOT EXISTS `custom_platform_webhook_events` (
                 `event_id` VARCHAR(128) NOT NULL,
+                `provider` VARCHAR(64) NOT NULL DEFAULT 'webhook',
                 `event_type` VARCHAR(64) NOT NULL,
                 `processed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 PRIMARY KEY (`event_id`),
@@ -62,7 +66,95 @@ class CustomPlatformVideoMeta
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         );
 
+        sqlDAL::writeSql(
+            "CREATE TABLE IF NOT EXISTS `custom_platform_encode_jobs` (
+                `id` INT(11) NOT NULL AUTO_INCREMENT,
+                `videos_id` INT(11) NOT NULL,
+                `filename` VARCHAR(120) NOT NULL,
+                `source_path` VARCHAR(255) NOT NULL,
+                `status` VARCHAR(20) NOT NULL DEFAULT 'queued',
+                `error_msg` VARCHAR(255) DEFAULT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `started_at` DATETIME DEFAULT NULL,
+                `finished_at` DATETIME DEFAULT NULL,
+                PRIMARY KEY (`id`),
+                KEY `idx_cp_jobs_status_created` (`status`, `created_at`),
+                KEY `idx_cp_jobs_video` (`videos_id`, `id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+        );
+
+        // Idempotent in-place column & scale-index migrations for upgraded databases
+        self::ensureColumnExists('custom_platform_user_subscriptions', 'status', "VARCHAR(20) NOT NULL DEFAULT 'active' AFTER `users_id`");
+        self::ensureColumnExists('custom_platform_webhook_events', 'provider', "VARCHAR(64) NOT NULL DEFAULT 'webhook' AFTER `event_id`");
+        self::ensureIndexExists('custom_platform_video_meta', 'idx_cp_meta_takedown_hero_rank', '(`is_hidden_takedown`, `is_featured_hero`, `top10_rank`)');
+        self::ensureIndexExists('custom_platform_user_subscriptions', 'idx_cp_sub_status_expires', '(`status`, `expires_at`)');
+        self::ensureIndexExists('videos', 'idx_videos_status_created', '(`status`, `created`)');
+        self::ensureIndexExists('videos_statistics', 'idx_vs_users_modified', '(`users_id`, `modified`)');
+
         self::$tablesEnsured = true;
+    }
+
+    private static function ensureColumnExists(string $table, string $column, string $definition): void
+    {
+        $res = sqlDAL::readSql(
+            'SELECT COUNT(*) AS cnt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+            'ss',
+            [$table, $column],
+            true
+        );
+        $row = $res ? sqlDAL::fetchAssoc($res) : null;
+        if ($res) {
+            sqlDAL::close($res);
+        }
+        if ((int) ($row['cnt'] ?? 0) === 0) {
+            if ($table === 'custom_platform_user_subscriptions' && $column === 'status') {
+                sqlDAL::writeSql("ALTER TABLE `custom_platform_user_subscriptions` ADD COLUMN `status` VARCHAR(20) NOT NULL DEFAULT 'active' AFTER `users_id`");
+            } elseif ($table === 'custom_platform_webhook_events' && $column === 'provider') {
+                sqlDAL::writeSql("ALTER TABLE `custom_platform_webhook_events` ADD COLUMN `provider` VARCHAR(64) NOT NULL DEFAULT 'webhook' AFTER `event_id`");
+            }
+        }
+    }
+
+    private static function ensureIndexExists(string $table, string $indexName, string $columnsSql): void
+    {
+        $tRes = sqlDAL::readSql(
+            'SELECT COUNT(*) AS cnt FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+            's',
+            [$table],
+            true
+        );
+        $tRow = $tRes ? sqlDAL::fetchAssoc($tRes) : null;
+        if ($tRes) {
+            sqlDAL::close($tRes);
+        }
+        if ((int) ($tRow['cnt'] ?? 0) === 0) {
+            return;
+        }
+
+        $res = sqlDAL::readSql(
+            'SELECT COUNT(*) AS cnt FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?',
+            'ss',
+            [$table, $indexName],
+            true
+        );
+        $row = $res ? sqlDAL::fetchAssoc($res) : null;
+        if ($res) {
+            sqlDAL::close($res);
+        }
+        if ((int) ($row['cnt'] ?? 0) > 0) {
+            return;
+        }
+
+        // Strictly static allowlisted DDL statements (zero dynamic SQL interpolation)
+        if ($table === 'custom_platform_video_meta' && $indexName === 'idx_cp_meta_takedown_hero_rank') {
+            sqlDAL::writeSql('CREATE INDEX `idx_cp_meta_takedown_hero_rank` ON `custom_platform_video_meta` (`is_hidden_takedown`, `is_featured_hero`, `top10_rank`)');
+        } elseif ($table === 'custom_platform_user_subscriptions' && $indexName === 'idx_cp_sub_status_expires') {
+            sqlDAL::writeSql('CREATE INDEX `idx_cp_sub_status_expires` ON `custom_platform_user_subscriptions` (`status`, `expires_at`)');
+        } elseif ($table === 'videos' && $indexName === 'idx_videos_status_created') {
+            sqlDAL::writeSql('CREATE INDEX `idx_videos_status_created` ON `videos` (`status`, `created`)');
+        } elseif ($table === 'videos_statistics' && $indexName === 'idx_vs_users_modified') {
+            sqlDAL::writeSql('CREATE INDEX `idx_vs_users_modified` ON `videos_statistics` (`users_id`, `modified`)');
+        }
     }
 
     public static function getByVideoId(int $videoId, bool $refresh = false): ?array
@@ -194,24 +286,245 @@ class CustomPlatformVideoMeta
     }
 
     /**
-     * Checks whether a media file exists strictly inside $videosDir/<safeKey>/<safeFile>
-     * using basename() + regex allowlist + realpath() containment.
+     * Validates a relative HLS/media file path inside a single video directory
+     * (allows top-level files like "master.m3u8" or 1-level rendition files like "720p/seg_0001.ts").
+     */
+    public static function sanitizeRelativeMediaPath(string $raw): string
+    {
+        $normalized = str_replace('\\', '/', trim($raw));
+        $normalized = ltrim($normalized, '/');
+        if ($normalized === '' || str_contains($normalized, '..') || str_contains($normalized, "\0")) {
+            return '';
+        }
+        if (!preg_match('/^(?:[a-zA-Z0-9_-]{1,32}\/)?[a-zA-Z0-9_.-]{1,120}$/', $normalized)) {
+            return '';
+        }
+        return $normalized;
+    }
+
+    /**
+     * Checks whether a media file exists strictly inside $videosDir/<safeKey>/<safeRelativePath>
+     * using regex allowlist + realpath() containment.
      */
     public static function safeMediaFileExists(string $videosDir, string $mediaKey, string $relativeFile): bool
     {
+        return self::resolveSafeMediaPath($videosDir, $mediaKey, $relativeFile) !== '';
+    }
+
+    /**
+     * Resolves an existing file strictly inside $videosDir/<safeKey>/<safeRelativePath>,
+     * returning the canonical realpath or '' if invalid/missing.
+     */
+    public static function resolveSafeMediaPath(string $videosDir, string $mediaKey, string $relativeFile): string
+    {
         $safeKey = self::sanitizeMediaKey($mediaKey);
-        $safeFile = basename(trim($relativeFile));
-        if ($safeKey === '' || $safeFile === '' || !preg_match('/^[a-zA-Z0-9_.-]{1,120}$/', $safeFile)) {
-            return false;
+        $safeRel = self::sanitizeRelativeMediaPath($relativeFile);
+        if ($safeKey === '' || $safeRel === '') {
+            return '';
         }
         $rootReal = realpath($videosDir);
         if ($rootReal === false) {
+            return '';
+        }
+        $mediaDirReal = realpath($rootReal . DIRECTORY_SEPARATOR . $safeKey);
+        if ($mediaDirReal === false || !str_starts_with($mediaDirReal, $rootReal . DIRECTORY_SEPARATOR) || !is_dir($mediaDirReal)) {
+            return '';
+        }
+        $candidate = realpath($mediaDirReal . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $safeRel));
+        if ($candidate === false || !str_starts_with($candidate, $mediaDirReal . DIRECTORY_SEPARATOR) || !is_file($candidate)) {
+            return '';
+        }
+        return $candidate;
+    }
+
+    /**
+     * Returns the preferred HLS entry playlist ('master.m3u8' for multi-bitrate ABR, else 'index.m3u8'), or ''.
+     */
+    public static function resolveVideoEntryPlaylist(string $videosDir, string $mediaKey): string
+    {
+        if (self::safeMediaFileExists($videosDir, $mediaKey, 'master.m3u8')) {
+            return 'master.m3u8';
+        }
+        if (self::safeMediaFileExists($videosDir, $mediaKey, 'index.m3u8')) {
+            return 'index.m3u8';
+        }
+        return '';
+    }
+
+    /**
+     * Derives a dedicated HMAC signing key for short-lived HLS playback tokens
+     * strictly from AVIDEO_SALT / $global['salt'] (never reuses the raw salt directly).
+     */
+    public static function deriveStreamSigningKey(): string
+    {
+        global $global;
+        $salt = '';
+        $envSalt = getenv('AVIDEO_SALT');
+        if (is_string($envSalt) && trim($envSalt) !== '') {
+            $salt = trim($envSalt);
+        } elseif (!empty($global['salt']) && is_string($global['salt'])) {
+            $salt = trim($global['salt']);
+        }
+        if ($salt === '') {
+            return '';
+        }
+        return hash_hmac('sha256', 'custom_platform_hls_stream_v1', $salt);
+    }
+
+    /**
+     * Computes a compact client binding hash (User-Agent + IPv4 /24 or IPv6 /48 prefix)
+     * to prevent casual sharing of tokenized .m3u8/.ts URLs across devices/networks.
+     */
+    public static function getClientBindingHash(): string
+    {
+        $key = self::deriveStreamSigningKey();
+        if ($key === '') {
+            return '';
+        }
+        $ua = strtolower(trim((string) ($_SERVER['HTTP_USER_AGENT'] ?? '')));
+        $ip = function_exists('getRealIpAddr')
+            ? trim((string) getRealIpAddr())
+            : trim((string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+
+        $ipBucket = 'unknown';
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+            $parts = explode('.', $ip);
+            $ipBucket = $parts[0] . '.' . $parts[1] . '.' . $parts[2] . '.0/24';
+        } elseif (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            $packed = @inet_pton($ip);
+            $ipBucket = $packed !== false ? bin2hex(substr($packed, 0, 6)) . '::/48' : $ip;
+        }
+
+        return substr(hash_hmac('sha256', $ua . '|' . $ipBucket, $key), 0, 16);
+    }
+
+    /**
+     * Signs a short-lived HLS stream token (max TTL 2 hours).
+     *
+     * @return array{exp:int,u:int,sig:string}
+     */
+    public static function mintStreamToken(int $videoId, int $userId, string $relPath, int $ttlSec = 7200): array
+    {
+        $key = self::deriveStreamSigningKey();
+        $safeRel = self::sanitizeRelativeMediaPath($relPath);
+        if ($key === '' || $videoId <= 0 || $safeRel === '') {
+            return ['exp' => 0, 'u' => 0, 'sig' => ''];
+        }
+        $ttl = max(60, min(self::MAX_STREAM_TTL_SEC, $ttlSec));
+        $exp = time() + $ttl;
+        $bind = self::getClientBindingHash();
+        $payload = "{$videoId}|{$userId}|{$safeRel}|{$exp}|{$bind}";
+        $sig = hash_hmac('sha256', $payload, $key);
+        return ['exp' => $exp, 'u' => $userId, 'sig' => $sig];
+    }
+
+    /**
+     * Verifies a signed HLS stream token in constant time.
+     */
+    public static function verifyStreamToken(int $videoId, int $userId, string $relPath, int $exp, string $sig): bool
+    {
+        $key = self::deriveStreamSigningKey();
+        $safeRel = self::sanitizeRelativeMediaPath($relPath);
+        if ($key === '' || $videoId <= 0 || $safeRel === '' || $exp <= 0 || !preg_match('/^[a-f0-9]{64}$/', $sig)) {
             return false;
         }
-        $candidate = realpath($rootReal . DIRECTORY_SEPARATOR . $safeKey . DIRECTORY_SEPARATOR . $safeFile);
-        return $candidate !== false
-            && str_starts_with($candidate, $rootReal . DIRECTORY_SEPARATOR)
-            && is_file($candidate);
+        $now = time();
+        if ($exp < $now || $exp > ($now + self::MAX_STREAM_TTL_SEC + 60)) {
+            return false;
+        }
+        $bind = self::getClientBindingHash();
+        $expected = hash_hmac('sha256', "{$videoId}|{$userId}|{$safeRel}|{$exp}|{$bind}", $key);
+        return hash_equals($expected, $sig);
+    }
+
+    /**
+     * Builds a signed stream.php playback URL for an authorized viewer.
+     */
+    public static function buildSignedStreamUrl(
+        string $rootUrl,
+        int $videoId,
+        int $userId,
+        string $relPath,
+        int $ttlSec = 7200
+    ): string {
+        $tok = self::mintStreamToken($videoId, $userId, $relPath, $ttlSec);
+        if ($tok['sig'] === '') {
+            return '';
+        }
+        $base = rtrim($rootUrl, '/') . '/plugin/CustomPlatform/stream.php';
+        return $base
+            . '?v=' . $videoId
+            . '&f=' . rawurlencode($relPath)
+            . '&u=' . $userId
+            . '&exp=' . $tok['exp']
+            . '&sig=' . $tok['sig'];
+    }
+
+    public static function enqueueEncodeJob(int $videoId, string $filename, string $sourceRelPath): int
+    {
+        if ($videoId <= 0 || !class_exists('sqlDAL')) {
+            return 0;
+        }
+        self::ensureTables();
+        $safeKey = self::sanitizeMediaKey($filename);
+        if ($safeKey === '') {
+            return 0;
+        }
+        // Cancel any older pending queued job for the same video before inserting a fresh one
+        sqlDAL::writeSql(
+            "UPDATE custom_platform_encode_jobs SET status = 'superseded', finished_at = NOW() WHERE videos_id = ? AND status = 'queued'",
+            'i',
+            [$videoId]
+        );
+        sqlDAL::writeSql(
+            "INSERT INTO custom_platform_encode_jobs (videos_id, filename, source_path, status, created_at) VALUES (?, ?, ?, 'queued', NOW())",
+            'iss',
+            [$videoId, $safeKey, $sourceRelPath]
+        );
+        $res = sqlDAL::readSql(
+            'SELECT id FROM custom_platform_encode_jobs WHERE videos_id = ? ORDER BY id DESC LIMIT 1',
+            'i',
+            [$videoId],
+            true
+        );
+        $row = $res ? sqlDAL::fetchAssoc($res) : null;
+        if ($res) {
+            sqlDAL::close($res);
+        }
+        return is_array($row) ? (int) ($row['id'] ?? 0) : 0;
+    }
+
+    /**
+     * Returns latest encode job status map keyed by videos_id.
+     *
+     * @return array<int, array{status:string,error_msg:string}>
+     */
+    public static function getLatestEncodeStatusMap(): array
+    {
+        if (!class_exists('sqlDAL')) {
+            return [];
+        }
+        self::ensureTables();
+        $res = sqlDAL::readSql(
+            'SELECT j.videos_id, j.status, j.error_msg '
+            . 'FROM custom_platform_encode_jobs j '
+            . 'INNER JOIN (SELECT videos_id, MAX(id) AS max_id FROM custom_platform_encode_jobs GROUP BY videos_id) latest '
+            . 'ON latest.max_id = j.id',
+            '',
+            [],
+            true
+        );
+        $map = [];
+        if ($res) {
+            while ($row = sqlDAL::fetchAssoc($res)) {
+                $map[(int) $row['videos_id']] = [
+                    'status' => trim((string) ($row['status'] ?? '')),
+                    'error_msg' => trim((string) ($row['error_msg'] ?? '')),
+                ];
+            }
+            sqlDAL::close($res);
+        }
+        return $map;
     }
 
     public static function isSubscriptionExpired(int $userId): bool
@@ -221,7 +534,7 @@ class CustomPlatformVideoMeta
         }
         self::ensureTables();
         $res = sqlDAL::readSql(
-            'SELECT expires_at FROM custom_platform_user_subscriptions WHERE users_id = ? LIMIT 1',
+            'SELECT status, expires_at FROM custom_platform_user_subscriptions WHERE users_id = ? LIMIT 1',
             'i',
             [$userId],
             true
@@ -230,7 +543,13 @@ class CustomPlatformVideoMeta
         if ($res) {
             sqlDAL::close($res);
         }
-        if (!is_array($row) || empty($row['expires_at'])) {
+        if (!is_array($row)) {
+            return false;
+        }
+        if (strtolower((string) ($row['status'] ?? 'active')) === 'revoked') {
+            return true;
+        }
+        if (empty($row['expires_at'])) {
             return false;
         }
         $ts = strtotime((string) $row['expires_at']);
@@ -300,6 +619,7 @@ class CustomPlatformVideoMeta
 
                 sqlDAL::writeSql('DELETE FROM playlists_has_videos WHERE videos_id = ?', 'i', [$vid]);
                 sqlDAL::writeSql('DELETE FROM videos_statistics WHERE videos_id = ?', 'i', [$vid]);
+                sqlDAL::writeSql('DELETE FROM custom_platform_encode_jobs WHERE videos_id = ?', 'i', [$vid]);
                 sqlDAL::writeSql('DELETE FROM custom_platform_video_meta WHERE videos_id = ? AND is_sample = 1', 'i', [$vid]);
                 sqlDAL::writeSql('DELETE FROM videos WHERE id = ?', 'i', [$vid]);
                 $deletedVideos++;

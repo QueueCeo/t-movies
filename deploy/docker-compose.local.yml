@@ -3,6 +3,7 @@ services:
     ports:
       - "8080:80"
     environment:
+      APP_ENV: development
       WEB_SITE_ROOT_URL: http://localhost:8080/
     volumes:
       - ../videos:/var/www/html/videos
@@ -10,6 +11,9 @@ services:
       - ../manifest.json:/var/www/html/manifest.json:ro
       - ../.htaccess:/var/www/html/.htaccess:ro
       - ./apache-web.conf:/etc/apache2/sites-available/000-default.conf:ro
+      - ./apache-local.conf:/etc/apache2/conf-enabled/99-local-virtiofs.conf:ro
+      - ./videos.htaccess.template:/var/www/html/deploy/videos.htaccess.template:ro
+      - ./configuration.template.php:/var/www/html/deploy/configuration.template.php:ro
       - ../view/include/head.php:/var/www/html/view/include/head.php:ro
       - ../view/managerVideos_body.php:/var/www/html/view/managerVideos_body.php:ro
       - ../view/css/brand-theme.css:/var/www/html/view/css/brand-theme.css:ro
@@ -19,3 +23,12 @@ services:
       - ../plugin/CustomPlatform:/var/www/html/plugin/CustomPlatform:ro
       - ../scripts:/var/www/html/scripts:ro
       - avideo-cache:/var/www/html/cache
+
+  avideo-encoder:
+    environment:
+      APP_ENV: development
+      AVIDEO_WEB_URL: http://avideo-web/
+    volumes:
+      - ../videos:/mnt/storage/videos
+      - ../scripts/encode_hls.sh:/opt/encoder/encode_hls.sh:ro
+      - ../scripts/encoder_worker.php:/opt/encoder/encoder_worker.php:ro

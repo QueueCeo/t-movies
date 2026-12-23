@@ -4,9 +4,10 @@ declare(strict_types=1);
 /**
  * Read-Only JSON Metadata Endpoint for the Netflix "More Info" Modal.
  *
- * Reads from videos + categories + custom_platform_video_meta + playlists.
- * Strictly GET, parameterized prepared SQL statements, strips HTML tags,
- * excludes hidden takedown videos for non-admins.
+ * Security Guardrails:
+ * - Strictly GET, rate-limited (180 req/60s), parameterized sqlDAL queries only
+ * - Strips HTML tags, excludes hidden takedown videos for non-admins
+ * - NEVER returns videoUrl unless $canPlayNow === true; emits short-lived HMAC-signed stream.php URLs only
  */
 
 require_once dirname(__DIR__, 3) . '/videos/configuration.php';
@@ -15,7 +16,11 @@ require_once dirname(__DIR__) . '/CustomPlatform.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
-header('Cache-Control: private, max-age=30');
+header('Cache-Control: private, no-store');
+
+if (function_exists('enforceRateLimit')) {
+    enforceRateLimit('custom_platform_meta', 180, 60);
+}
 
 function cp_frontend_meta_send_json(array $payload, int $statusCode = 200): void
 {
@@ -44,10 +49,15 @@ if (!is_int($videoId) || $videoId <= 0) {
 try {
     CustomPlatformVideoMeta::ensureTables();
 
-    $isAdmin = class_exists('User') && User::isLogged() && User::isAdmin();
+    $isLoggedIn = class_exists('User') && User::isLogged();
+    $isAdmin = $isLoggedIn && User::isAdmin();
+    $userId = $isLoggedIn ? (int) User::getId() : 0;
+
     $sysRoot = rtrim((string) ($global['systemRootPath'] ?? dirname(__DIR__, 3) . '/'), '/\\') . DIRECTORY_SEPARATOR;
     $videosDir = $sysRoot . 'videos';
     $rootUrl = rtrim((string) ($global['webSiteRootURL'] ?? '/'), '/') . '/';
+
+    $cpPlugin = new CustomPlatform();
 
     $sql = "SELECT v.id, v.title, v.clean_title, v.description, v.duration, v.duration_in_seconds, "
         . "v.created, v.categories_id, v.filename, c.name AS category_name, "
@@ -87,17 +97,20 @@ try {
     $cleanTitle = trim((string) ($row['clean_title'] ?? ''));
     $fn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($row['filename'] ?? ''));
 
+    $canPlayNow = $cpPlugin->userCanWatchVideo($userId, $videoId) !== -1;
+
     $backdrop = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}.jpg"))
         ? ($rootUrl . "videos/{$fn}/{$fn}.jpg")
         : '';
     $poster = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}_portrait.jpg"))
         ? ($rootUrl . "videos/{$fn}/{$fn}_portrait.jpg")
         : $backdrop;
-    $streamUrl = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, 'index.m3u8'))
-        ? ($rootUrl . "videos/{$fn}/index.m3u8")
+    $entryPlaylist = $fn !== '' ? CustomPlatformVideoMeta::resolveVideoEntryPlaylist($videosDir, $fn) : '';
+    $streamUrl = ($canPlayNow && $entryPlaylist !== '')
+        ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $videoId, $userId, $entryPlaylist)
         : '';
 
-    // Related titles from same category (strictly excludes hidden takedowns)
+    // Related titles from same category (strictly excludes hidden takedowns & never leaks videoUrl to unauthorized callers)
     $related = [];
     if ($categoryId > 0) {
         $relRes = sqlDAL::readSql(
@@ -111,6 +124,7 @@ try {
         );
         if ($relRes) {
             while ($r = sqlDAL::fetchAssoc($relRes)) {
+                $rId = (int) $r['id'];
                 $rTitle = trim(strip_tags((string) ($r['title'] ?? '')));
                 $rDesc = trim(strip_tags((string) ($r['description'] ?? '')));
                 $rTrans = trim((string) ($r['translator_name'] ?? ''));
@@ -118,23 +132,26 @@ try {
                     $rTrans = CustomPlatform::extractTranslatorFromVideo(['title' => $rTitle, 'description' => $rDesc]) ?? '';
                 }
                 $rFn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($r['filename'] ?? ''));
+                $rCanPlay = $cpPlugin->userCanWatchVideo($userId, $rId) !== -1;
                 $rBackdrop = ($rFn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $rFn, "{$rFn}.jpg"))
                     ? ($rootUrl . "videos/{$rFn}/{$rFn}.jpg")
                     : '';
-                $rStream = ($rFn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $rFn, 'index.m3u8'))
-                    ? ($rootUrl . "videos/{$rFn}/index.m3u8")
+                $rEntry = $rFn !== '' ? CustomPlatformVideoMeta::resolveVideoEntryPlaylist($videosDir, $rFn) : '';
+                $rStream = ($rCanPlay && $rEntry !== '')
+                    ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $rId, $userId, $rEntry)
                     : '';
                 $rYear = preg_match('/^(\d{4})/', (string) ($r['created'] ?? ''), $rym) ? (int) $rym[1] : $year;
                 $related[] = [
-                    'id' => (string) ((int) $r['id']),
-                    'videos_id' => (int) $r['id'],
+                    'id' => (string) $rId,
+                    'videos_id' => $rId,
                     'title' => $rTitle,
                     'year' => $rYear,
                     'duration' => trim((string) ($r['duration'] ?? '')),
                     'translator' => $rTrans,
+                    'canPlayNow' => $rCanPlay,
                     'backdrop' => $rBackdrop,
                     'videoUrl' => $rStream,
-                    'watchUrl' => $rootUrl . 'video/' . (int) $r['id'] . '/' . rawurlencode((string) ($r['clean_title'] ?? '')),
+                    'watchUrl' => $rootUrl . 'video/' . $rId . '/' . rawurlencode((string) ($r['clean_title'] ?? '')),
                 ];
             }
             sqlDAL::close($relRes);
@@ -172,22 +189,26 @@ try {
         $num = 1;
         if ($epRes) {
             while ($ep = sqlDAL::fetchAssoc($epRes)) {
+                $epId = (int) $ep['id'];
                 $epFn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($ep['filename'] ?? ''));
-                $epStream = ($epFn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $epFn, 'index.m3u8'))
-                    ? ($rootUrl . "videos/{$epFn}/index.m3u8")
+                $epCanPlay = $cpPlugin->userCanWatchVideo($userId, $epId) !== -1;
+                $epEntry = $epFn !== '' ? CustomPlatformVideoMeta::resolveVideoEntryPlaylist($videosDir, $epFn) : '';
+                $epStream = ($epCanPlay && $epEntry !== '')
+                    ? CustomPlatformVideoMeta::buildSignedStreamUrl($rootUrl, $epId, $userId, $epEntry)
                     : '';
                 $epThumb = ($epFn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $epFn, "{$epFn}.jpg"))
                     ? ($rootUrl . "videos/{$epFn}/{$epFn}.jpg")
                     : '';
                 $episodes[] = [
-                    'id' => (int) $ep['id'],
+                    'id' => $epId,
                     'number' => $num++,
                     'title' => trim(strip_tags((string) ($ep['title'] ?? ''))),
                     'duration' => trim((string) ($ep['duration'] ?? '')),
                     'synopsis' => mb_substr(trim(strip_tags((string) ($ep['description'] ?? ''))), 0, 180),
+                    'canPlayNow' => $epCanPlay,
                     'backdrop' => $epThumb,
                     'videoUrl' => $epStream,
-                    'watchUrl' => $rootUrl . 'video/' . (int) $ep['id'] . '/' . rawurlencode((string) ($ep['clean_title'] ?? '')),
+                    'watchUrl' => $rootUrl . 'video/' . $epId . '/' . rawurlencode((string) ($ep['clean_title'] ?? '')),
                 ];
             }
             sqlDAL::close($epRes);
@@ -213,6 +234,7 @@ try {
             'introStart' => (int) ($row['intro_start_sec'] ?? 0),
             'introEnd' => (int) ($row['intro_end_sec'] ?? 0),
             'accessTier' => (string) ($row['access_tier'] ?? 'subscriber'),
+            'canPlayNow' => $canPlayNow,
             'isSample' => !empty($row['is_sample']),
             'top10Rank' => isset($row['top10_rank']) && $row['top10_rank'] !== null ? (int) $row['top10_rank'] : null,
             'genres' => array_values(array_filter([$categoryName, $translator !== '' ? 'Agasobanuye' : ''])),

@@ -16,7 +16,7 @@ THREADS="${FFMPEG_THREADS:-4}"
 
 mkdir -p "${OUT_DIR}/720p" "${OUT_DIR}/480p"
 
-ffmpeg -y -i "${INPUT}" \
+ffmpeg -nostdin -y -loglevel error -i "${INPUT}" \
     -threads "${THREADS}" \
     -filter_complex "[0:v]split=2[v1][v2]; [v1]scale=w=1280:h=720:force_original_aspect_ratio=decrease:force_divisible_by=2[v720]; [v2]scale=w=854:h=480:force_original_aspect_ratio=decrease:force_divisible_by=2[v480]" \
     -map "[v720]" -map 0:a:0? -c:v:0 libx264 -b:v:0 2800k -maxrate:v:0 2996k -bufsize:v:0 4200k -c:a:0 aac -b:a:0 128k \

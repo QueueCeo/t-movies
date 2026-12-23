@@ -88,6 +88,9 @@
             this.simDuration = 120;
             this.simTimer = null;
             this.hlsInstance = null;
+            this.activeStreamVideoId = 0;
+            this.lastTokenRefreshAt = 0;
+            this.tokenRefreshing = false;
 
             this.idleTimer = null;
             this.nextEpTimer = null;
@@ -498,6 +501,9 @@
             const opts = options || {};
             this.previousFocus = document.activeElement;
             this.currentItem = item || {};
+            this.activeStreamVideoId = Number(opts.episodeVideoId || this.currentItem.videos_id || this.currentItem.id || 0) || 0;
+            this.lastTokenRefreshAt = 0;
+            this.tokenRefreshing = false;
             this.nextEpisode = opts.nextEpisode || null;
             this.onNextEpisode = typeof opts.onNextEpisode === 'function' ? opts.onNextEpisode : null;
             this.introStart = Number.isFinite(item.introStart) ? item.introStart : 5;
@@ -559,21 +565,9 @@
                     }
                 };
 
-                const isHls = /\.m3u8(\?.*)?$/i.test(streamUrl);
+                const isHls = /(\.m3u8(\b|[?&]|$)|\/plugin\/CustomPlatform\/stream\.php\b)/i.test(streamUrl);
                 if (isHls && typeof window.Hls === 'function' && window.Hls.isSupported()) {
-                    const hls = new window.Hls({ enableWorker: true });
-                    this.hlsInstance = hls;
-                    hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-                        startPlay();
-                    });
-                    hls.on(window.Hls.Events.ERROR, (_ev, data) => {
-                        if (data && data.fatal && this.isOpen && !this.usingSimulated) {
-                            this._destroyHls();
-                            this._activateSimulatedFallback(startAt);
-                        }
-                    });
-                    hls.loadSource(streamUrl);
-                    hls.attachMedia(this.video);
+                    this._attachHlsStream(streamUrl, startAt, startPlay);
                 } else {
                     this.video.src = streamUrl;
                     startPlay();
@@ -585,6 +579,87 @@
             this._renderSubtitleLine();
             this._resetIdle();
             this.backBtn.focus();
+        }
+
+        _attachHlsStream(streamUrl, startAt, startPlay) {
+            this._destroyHls();
+            const hls = new window.Hls({
+                enableWorker: true,
+                xhrSetup: (xhr) => {
+                    xhr.withCredentials = true;
+                },
+            });
+            this.hlsInstance = hls;
+            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                if (startAt > 0 && Number.isFinite(startAt)) {
+                    try {
+                        this.video.currentTime = startAt;
+                    } catch (_) {
+                        // seek applied on loadedmetadata if not yet ready
+                    }
+                }
+                startPlay();
+            });
+            hls.on(window.Hls.Events.ERROR, (_ev, data) => {
+                if (!data || !this.isOpen || this.usingSimulated) return;
+                const httpCode = Number(data.response && data.response.code ? data.response.code : 0);
+                // Seamless recovery on mid-playback IP change (e.g. Wi-Fi <-> 4G) or token expiry (HTTP 403)
+                if (httpCode === 403 && this._canRefreshSignedStream()) {
+                    const resumeAt = Number.isFinite(this.video.currentTime) && this.video.currentTime > 0
+                        ? this.video.currentTime
+                        : startAt;
+                    this._refreshSignedStreamAndResume(resumeAt, startPlay);
+                    return;
+                }
+                if (data.fatal) {
+                    this._destroyHls();
+                    this._activateSimulatedFallback(startAt);
+                }
+            });
+            hls.loadSource(streamUrl);
+            hls.attachMedia(this.video);
+        }
+
+        _canRefreshSignedStream() {
+            const cfg = window.CUSTOM_PLATFORM_FRONTEND || {};
+            if (!cfg.metaEndpoint || this.activeStreamVideoId <= 0 || this.tokenRefreshing) {
+                return false;
+            }
+            return (Date.now() - this.lastTokenRefreshAt) >= 15000;
+        }
+
+        _refreshSignedStreamAndResume(resumeAt, startPlay) {
+            const cfg = window.CUSTOM_PLATFORM_FRONTEND || {};
+            const metaEndpoint = sanitizeMediaUrl(cfg.metaEndpoint || '');
+            if (!metaEndpoint || this.activeStreamVideoId <= 0) return;
+
+            this.tokenRefreshing = true;
+            this.lastTokenRefreshAt = Date.now();
+            const sep = metaEndpoint.includes('?') ? '&' : '?';
+            fetch(`${metaEndpoint}${sep}videos_id=${encodeURIComponent(String(this.activeStreamVideoId))}`, {
+                credentials: 'same-origin',
+            })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((payload) => {
+                    this.tokenRefreshing = false;
+                    if (!this.isOpen) return;
+                    const freshUrl = payload && payload.ok && payload.video && payload.video.canPlayNow
+                        ? sanitizeMediaUrl(payload.video.videoUrl || '')
+                        : '';
+                    if (freshUrl) {
+                        this._attachHlsStream(freshUrl, resumeAt, startPlay);
+                        return;
+                    }
+                    // Session expired or subscription revoked: stop playback cleanly instead of looping
+                    this.close();
+                })
+                .catch(() => {
+                    this.tokenRefreshing = false;
+                    if (this.isOpen && !this.usingSimulated) {
+                        this._destroyHls();
+                        this._activateSimulatedFallback(resumeAt);
+                    }
+                });
         }
 
         _destroyHls() {
