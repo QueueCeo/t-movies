@@ -243,6 +243,8 @@ $upsertPlugin(
         'nonAdminCannotDownload' => !$allowRawDownloads,
         'userCanAllowFilesDownload' => false,
         'userCanProtectVideosWithPassword' => false,
+        // Sign-up always creates a normal user: hide the Regular/Company account-type tabs
+        'disableCompanySignUp' => true,
     ]
 );
 
