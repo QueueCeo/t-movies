@@ -577,3 +577,286 @@ body .loginPage [class*="col-md-"] {
     padding-left: 0;
     padding-right: 0;
 }
+
+/* ==========================================================
+   SITE CHROME: TOP NAVBAR + LEFT SIDEBAR
+   Colors, borders, radii and typography only. Layout and
+   positioning stay with AVideo's own view/css/navbar.css.
+   ========================================================== */
+
+/* ---- Top bar ---- */
+body #mainNavBar,
+body #mainNavBar.navbar-default {
+    background: rgba(11, 15, 23, 0.92);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border: 0;
+    border-bottom: 1px solid var(--brand-border);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    font-family: var(--brand-font);
+}
+
+body #mainNavBar .btn,
+body #mainNavBar .btn-default,
+body #mainNavBar .navbar-btn {
+    background: var(--brand-surface);
+    color: var(--brand-text);
+    border: 1px solid var(--brand-border);
+    border-radius: 10px;
+    box-shadow: none;
+    text-shadow: none;
+    font-family: var(--brand-font);
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+
+body #mainNavBar .btn:hover,
+body #mainNavBar .btn:focus,
+body #mainNavBar .btn:active,
+body #mainNavBar .open > .btn,
+body #mainNavBar .btn-default:hover,
+body #mainNavBar .btn-default:focus,
+body #mainNavBar .btn-default:active {
+    background: var(--brand-surface-hover);
+    color: var(--brand-text);
+    border-color: rgba(84, 210, 242, 0.45);
+    outline: 0;
+    box-shadow: none;
+}
+
+body #mainNavBar .btn i,
+body #mainNavBar .btn .fas,
+body #mainNavBar .btn .fa,
+body #mainNavBar .btn .glyphicon {
+    color: inherit;
+}
+
+/* Search box + its two buttons read as one pill */
+body #mainNavBar #searchForm input[name="search"],
+body #mainNavBar #searchFormInput {
+    height: 40px;
+    background: var(--brand-surface);
+    color: var(--brand-text);
+    border: 1px solid var(--brand-border);
+    box-shadow: none;
+    font-family: var(--brand-font);
+}
+
+body #mainNavBar #searchFormInput::placeholder {
+    color: var(--brand-muted);
+}
+
+body #mainNavBar #searchFormInput:focus {
+    border-color: var(--brand-accent);
+    box-shadow: 0 0 0 3px rgba(84, 210, 242, 0.15);
+    outline: 0;
+}
+
+body #mainNavBar #searchForm > span.input-group-prepend > button {
+    border-radius: 999px 0 0 999px;
+}
+
+body #mainNavBar #searchForm > span.input-group-append > button,
+body #mainNavBar #searchForm #buttonSearch {
+    border-radius: 0 999px 999px 0;
+}
+
+body #mainNavBar #searchForm #buttonSearch {
+    background: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: #fff;
+}
+
+body #mainNavBar #searchForm #buttonSearch:hover {
+    background: #f04636;
+    border-color: #f04636;
+}
+
+/* Login / Sign out button on the right becomes the red call to action */
+body #mainNavBar .right-menus a.btn[href*="user"],
+body #mainNavBar .right-menus a.btn[href*="login"],
+body #mainNavBar .right-menus a.btn[href*="logoff"],
+body #mainNavBar .right-menus a.btn[href*="signOut"] {
+    background: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: #fff;
+    font-weight: 600;
+}
+
+body #mainNavBar .right-menus a.btn[href*="user"]:hover,
+body #mainNavBar .right-menus a.btn[href*="login"]:hover,
+body #mainNavBar .right-menus a.btn[href*="logoff"]:hover,
+body #mainNavBar .right-menus a.btn[href*="signOut"]:hover {
+    background: #f04636;
+    border-color: #f04636;
+}
+
+/* Dropdowns that open from the top bar */
+body #mainNavBar .dropdown-menu {
+    background: var(--brand-surface);
+    border: 1px solid var(--brand-border);
+    border-radius: 12px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+    padding: 6px;
+}
+
+body #mainNavBar .dropdown-menu > li > a {
+    color: var(--brand-text);
+    border-radius: 8px;
+    padding: 8px 12px;
+}
+
+body #mainNavBar .dropdown-menu > li > a:hover,
+body #mainNavBar .dropdown-menu > li > a:focus {
+    background: var(--brand-surface-hover);
+    color: var(--brand-text);
+}
+
+body #mainNavBar .navbar-brand,
+body #mainNavBar .navbar-nav > li > a {
+    color: var(--brand-text);
+}
+
+/* ---- Left sidebar ---- */
+body #sidebar,
+body #sidebar.list-group-item {
+    background: var(--brand-bg);
+    border: 0;
+    border-right: 1px solid var(--brand-border);
+    border-radius: 0;
+    font-family: var(--brand-font);
+    color: var(--brand-muted);
+}
+
+body #sideBarContainer ul,
+body #sideBarContainer li {
+    background: transparent;
+}
+
+body #sideBarContainer hr {
+    border-top: 1px solid var(--brand-border);
+    margin: 14px 0;
+}
+
+/* Section headings: Channels, Categories, Admin Menu... */
+body #sideBarContainer strong,
+body #sideBarContainer strong.text-danger,
+body #sideBarContainer .text-danger {
+    color: var(--brand-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+}
+
+/* Every link row: quiet, rounded, readable */
+body #sideBarContainer a:not(.btn) {
+    color: var(--brand-muted);
+    border-radius: 10px;
+    transition: background-color .15s ease, color .15s ease;
+}
+
+body #sideBarContainer a:not(.btn):hover,
+body #sideBarContainer a:not(.btn):focus {
+    background: var(--brand-surface);
+    color: var(--brand-text);
+    text-decoration: none;
+}
+
+body #sideBarContainer li.active > a:not(.btn),
+body #sideBarContainer .nav-item.active > a,
+body #sideBarContainer a.active:not(.btn) {
+    background: var(--brand-surface-hover);
+    color: var(--brand-text);
+    box-shadow: inset 3px 0 0 var(--brand-primary);
+}
+
+/* The big block buttons (Home, Trending, My Account...) lose the salmon fill */
+body #sideBarContainer .btn,
+body #sideBarContainer .btn-primary,
+body #sideBarContainer .btn-default {
+    background: transparent;
+    color: var(--brand-text);
+    border: 1px solid transparent;
+    border-radius: 10px !important;
+    box-shadow: none;
+    text-shadow: none;
+    text-align: left;
+    font-weight: 500;
+    margin-bottom: 2px;
+    font-family: var(--brand-font);
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+body #sideBarContainer .btn:hover,
+body #sideBarContainer .btn:focus,
+body #sideBarContainer .btn-primary:hover,
+body #sideBarContainer .btn-default:hover {
+    background: var(--brand-surface);
+    border-color: var(--brand-border);
+    color: var(--brand-text);
+    outline: 0;
+}
+
+body #sideBarContainer .btn i,
+body #sideBarContainer .btn .fas,
+body #sideBarContainer .btn .fa-solid {
+    color: var(--brand-accent);
+    width: 20px;
+    text-align: center;
+}
+
+/* Login (and other success buttons) = the red primary action */
+body #sideBarContainer .btn-success {
+    background: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: #fff;
+    border-radius: 10px !important;
+    font-weight: 600;
+    text-align: center;
+}
+
+body #sideBarContainer .btn-success:hover,
+body #sideBarContainer .btn-success:focus {
+    background: #f04636;
+    border-color: #f04636;
+    color: #fff;
+}
+
+body #sideBarContainer .btn-success i {
+    color: #fff;
+}
+
+/* Count bubbles */
+body #sideBarContainer .badge,
+body #sideBarContainer .label {
+    background: var(--brand-surface-hover);
+    color: var(--brand-muted);
+    border: 1px solid var(--brand-border);
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+body #sideBarContainer .label-danger {
+    background: var(--brand-primary);
+    color: #fff;
+    border-color: var(--brand-primary);
+}
+
+/* Signed-in user block */
+body #leftMenuUser img,
+body #sideBarContainer .leftMenuUserImg img {
+    border: 2px solid var(--brand-border);
+    background: var(--brand-surface);
+}
+
+/* Slim dark scrollbar for the sidebar */
+body #sideBarContainer::-webkit-scrollbar-thumb {
+    background: var(--brand-surface-hover);
+}
+
+/* ---- Page area behind AVideo pages ---- */
+body,
+body #mainContainer,
+body .container-fluid {
+    background-color: var(--brand-bg);
+}
