@@ -17,6 +17,10 @@ header('Cache-Control: no-store');
 
 require_once dirname(__DIR__, 3) . '/videos/configuration.php';
 
+if (function_exists('enforceRateLimit')) {
+    enforceRateLimit('custom_platform_mylist', 60, 60);
+}
+
 // Auth & CSRF checks strictly BEFORE try/catch
 if (!class_exists('User') || !User::isLogged()) {
     _error_log('CustomPlatform mylist.json.php unauthorized access attempt', AVideoLog::$SECURITY);

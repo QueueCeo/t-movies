@@ -173,7 +173,7 @@ if ($columnExists($mysqli, 'configurations', 'authCanUploadVideos')) {
     $stmt->close();
 }
 
-// Guardrail Rule 3 & CVE-2026-150654: Disable unused attack-surface plugins (Live, Meet, YPTSocket, unconfigured social logins)
+// Guardrail Rule 3 & CVE-2026-150654: Disable unused attack-surface plugins (Live, Meet, YPTSocket, public API, unconfigured social logins)
 $unusedAttackSurfacePlugins = [
     'Live',
     'Meet',
@@ -185,6 +185,10 @@ $unusedAttackSurfacePlugins = [
     'LoginYahoo',
     'LoginOAuth2',
 ];
+$enablePublicApi = strtolower(trim((string) (getenv('ENABLE_PUBLIC_API') ?: 'false')));
+if (!in_array($enablePublicApi, ['1', 'true', 'yes'], true)) {
+    $unusedAttackSurfacePlugins[] = 'API';
+}
 foreach ($unusedAttackSurfacePlugins as $disableDir) {
     $disStmt = $mysqli->prepare("UPDATE plugins SET status = 'inactive', modified = NOW() WHERE dirName = ?");
     $disStmt->bind_param('s', $disableDir);
@@ -192,7 +196,25 @@ foreach ($unusedAttackSurfacePlugins as $disableDir) {
     $disStmt->close();
 }
 
-// 2. CustomizeAdvanced: enable direct movie/thumbnail uploads in /mvideos & disable raw downloads
+// Optional SMTP configuration wired strictly from environment variables (applied only when SMTP_HOST is set)
+$smtpHost = trim((string) (getenv('SMTP_HOST') ?: ''));
+if ($smtpHost !== '' && $columnExists($mysqli, 'configurations', 'smtpHost')) {
+    $smtpEnabled = in_array(strtolower(trim((string) (getenv('SMTP_ENABLED') ?: '1'))), ['1', 'true', 'yes'], true) ? 1 : 0;
+    $smtpPort = (int) (getenv('SMTP_PORT') ?: 587);
+    $smtpSecure = trim((string) (getenv('SMTP_SECURE') ?: 'tls'));
+    $smtpUser = trim((string) (getenv('SMTP_USER') ?: ''));
+    $smtpPass = (string) (getenv('SMTP_PASS') ?: '');
+    $smtpAuth = $smtpUser !== '' ? 1 : 0;
+    $smtpStmt = $mysqli->prepare(
+        'UPDATE configurations SET smtp = ?, smtpAuth = ?, smtpSecure = ?, smtpHost = ?, smtpUsername = ?, smtpPassword = ?, smtpPort = ?, modified = NOW() WHERE id = 1'
+    );
+    $smtpStmt->bind_param('iissssi', $smtpEnabled, $smtpAuth, $smtpSecure, $smtpHost, $smtpUser, $smtpPass, $smtpPort);
+    $smtpStmt->execute();
+    $smtpStmt->close();
+}
+
+// 2. CustomizeAdvanced: enable direct movie/thumbnail uploads, disable raw downloads, and harden robots.txt
+$robotsDisallow = "Disallow: /plugin/CustomPlatform/admin/\nDisallow: /plugin/CustomPlatform/stream.php\nDisallow: /mvideos\nDisallow: /user\nDisallow: /frontend-preview/";
 $upsertPlugin(
     $mysqli,
     '55a4fa56-8a30-48d4-a0fb-8aa6b3f69033',
@@ -205,6 +227,7 @@ $upsertPlugin(
         'disableImageUpload' => false,
         'doNotShowUploadButton' => false,
         'disableDownloadVideosList' => !$allowRawDownloads,
+        'robotsTXT' => ['type' => 'textarea', 'value' => $robotsDisallow],
     ]
 );
 
@@ -287,11 +310,11 @@ $upsertPlugin(
         'restrictedCategories' => implode(',', array_map('strval', $categories)),
         'showTranslatorBadge' => true,
         'enableNetflixFrontend' => true,
-        'paywallPath' => '/user',
+        'paywallPath' => '/plugin/CustomPlatform/subscribe.php',
     ]
 );
 
-// 7b. Ensure CustomPlatform metadata, subscription expiry & webhook idempotency tables exist
+// 7b. Ensure CustomPlatform metadata, subscription expiry, webhook idempotency & encode job tables exist
 $mysqli->query(
     "CREATE TABLE IF NOT EXISTS `custom_platform_video_meta` (
         `videos_id` INT(11) NOT NULL,
@@ -301,36 +324,112 @@ $mysqli->query(
         `top10_rank` INT(11) DEFAULT NULL,
         `intro_start_sec` INT(11) NOT NULL DEFAULT 0,
         `intro_end_sec` INT(11) NOT NULL DEFAULT 0,
-        `access_tier` VARCHAR(20) NOT NULL DEFAULT 'subscriber',
+        `access_tier` VARCHAR(20) NOT NULL DEFAULT 'premium',
         `is_hidden_takedown` TINYINT(1) NOT NULL DEFAULT 0,
         `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (`videos_id`),
         KEY `idx_cp_meta_sample` (`is_sample`),
         KEY `idx_cp_meta_hero` (`is_featured_hero`),
         KEY `idx_cp_meta_top10` (`top10_rank`),
-        KEY `idx_cp_meta_takedown` (`is_hidden_takedown`)
+        KEY `idx_cp_meta_takedown` (`is_hidden_takedown`),
+        KEY `idx_cp_meta_takedown_hero_rank` (`is_hidden_takedown`, `is_featured_hero`, `top10_rank`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
 );
 $mysqli->query(
     "CREATE TABLE IF NOT EXISTS `custom_platform_user_subscriptions` (
         `users_id` INT(11) NOT NULL,
+        `plan_code` VARCHAR(24) NOT NULL DEFAULT 'monthly',
+        `max_devices` TINYINT(3) UNSIGNED NOT NULL DEFAULT 1,
+        `status` VARCHAR(20) NOT NULL DEFAULT 'active',
         `expires_at` DATETIME DEFAULT NULL,
         `notes` VARCHAR(255) DEFAULT NULL,
         `updated_by` INT(11) DEFAULT NULL,
         `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (`users_id`),
-        KEY `idx_cp_sub_expires` (`expires_at`)
+        KEY `idx_cp_sub_expires` (`expires_at`),
+        KEY `idx_cp_sub_status_expires` (`status`, `expires_at`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+);
+$mysqli->query(
+    "CREATE TABLE IF NOT EXISTS `custom_platform_orders` (
+        `tx_ref` VARCHAR(128) NOT NULL,
+        `users_id` INT(11) NOT NULL,
+        `plan_code` VARCHAR(32) NOT NULL,
+        `expected_amount` INT(11) NOT NULL,
+        `currency` VARCHAR(8) NOT NULL DEFAULT 'RWF',
+        `provider` VARCHAR(32) NOT NULL DEFAULT 'flutterwave',
+        `provider_tx_id` VARCHAR(128) DEFAULT NULL,
+        `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `paid_at` DATETIME DEFAULT NULL,
+        PRIMARY KEY (`tx_ref`),
+        KEY `idx_cp_orders_user` (`users_id`, `created_at`),
+        KEY `idx_cp_orders_status` (`status`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+);
+$mysqli->query(
+    "CREATE TABLE IF NOT EXISTS `custom_platform_active_streams` (
+        `id` INT(11) NOT NULL AUTO_INCREMENT,
+        `users_id` INT(11) NOT NULL,
+        `device_id` VARCHAR(64) NOT NULL,
+        `device_label` VARCHAR(80) NOT NULL DEFAULT 'Web Browser',
+        `videos_id` INT(11) NOT NULL DEFAULT 0,
+        `started_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `last_seen` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (`id`),
+        UNIQUE KEY `uq_cp_stream_user_device` (`users_id`, `device_id`),
+        KEY `idx_cp_stream_user_seen` (`users_id`, `last_seen`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+);
+$mysqli->query(
+    "CREATE TABLE IF NOT EXISTS `custom_platform_offline_keys` (
+        `users_id` INT(11) NOT NULL,
+        `videos_id` INT(11) NOT NULL,
+        `key_b64` VARCHAR(64) NOT NULL,
+        `expires_at` DATETIME NOT NULL,
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (`users_id`, `videos_id`),
+        KEY `idx_cp_offline_exp` (`expires_at`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
 );
 $mysqli->query(
     "CREATE TABLE IF NOT EXISTS `custom_platform_webhook_events` (
         `event_id` VARCHAR(128) NOT NULL,
+        `provider` VARCHAR(64) NOT NULL DEFAULT 'webhook',
         `event_type` VARCHAR(64) NOT NULL,
         `processed_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (`event_id`),
         KEY `idx_cp_webhook_processed` (`processed_at`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
 );
+$mysqli->query(
+    "CREATE TABLE IF NOT EXISTS `custom_platform_encode_jobs` (
+        `id` INT(11) NOT NULL AUTO_INCREMENT,
+        `videos_id` INT(11) NOT NULL,
+        `filename` VARCHAR(120) NOT NULL,
+        `source_path` VARCHAR(255) NOT NULL,
+        `status` VARCHAR(20) NOT NULL DEFAULT 'queued',
+        `error_msg` VARCHAR(255) DEFAULT NULL,
+        `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        `started_at` DATETIME DEFAULT NULL,
+        `finished_at` DATETIME DEFAULT NULL,
+        PRIMARY KEY (`id`),
+        KEY `idx_cp_jobs_status_created` (`status`, `created_at`),
+        KEY `idx_cp_jobs_video` (`videos_id`, `id`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+);
+if (!$columnExists($mysqli, 'custom_platform_user_subscriptions', 'status')) {
+    $mysqli->query("ALTER TABLE `custom_platform_user_subscriptions` ADD COLUMN `status` VARCHAR(20) NOT NULL DEFAULT 'active' AFTER `users_id`");
+}
+if (!$columnExists($mysqli, 'custom_platform_user_subscriptions', 'plan_code')) {
+    $mysqli->query("ALTER TABLE `custom_platform_user_subscriptions` ADD COLUMN `plan_code` VARCHAR(24) NOT NULL DEFAULT 'monthly' AFTER `users_id`");
+}
+if (!$columnExists($mysqli, 'custom_platform_user_subscriptions', 'max_devices')) {
+    $mysqli->query("ALTER TABLE `custom_platform_user_subscriptions` ADD COLUMN `max_devices` TINYINT(3) UNSIGNED NOT NULL DEFAULT 1 AFTER `plan_code`");
+}
+if (!$columnExists($mysqli, 'custom_platform_webhook_events', 'provider')) {
+    $mysqli->query("ALTER TABLE `custom_platform_webhook_events` ADD COLUMN `provider` VARCHAR(64) NOT NULL DEFAULT 'webhook' AFTER `event_id`");
+}
 
 // 8. Ensure "Active Subscribers" User Group exists
 $groupName = 'Active Subscribers';

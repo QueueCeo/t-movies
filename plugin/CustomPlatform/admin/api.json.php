@@ -243,15 +243,22 @@ try {
                     [$q, $like, $like, $like, $catFilter, $catFilter, $sampleFilter, $sampleFilter, $sampleFilter],
                     true
                 );
+                $encodeMap = CustomPlatformVideoMeta::getLatestEncodeStatusMap();
                 $items = [];
                 if ($res) {
                     while ($row = sqlDAL::fetchAssoc($res)) {
+                        $vidId = (int) $row['id'];
                         $fn = CustomPlatformVideoMeta::sanitizeMediaKey((string) ($row['filename'] ?? ''));
                         $thumb = ($fn !== '' && CustomPlatformVideoMeta::safeMediaFileExists($videosDir, $fn, "{$fn}.jpg"))
                             ? ($rootUrl . 'videos/' . rawurlencode($fn) . '/' . rawurlencode($fn . '.jpg'))
                             : '';
+                        $jobInfo = $encodeMap[$vidId] ?? null;
+                        $hasHls = $fn !== '' && CustomPlatformVideoMeta::resolveVideoEntryPlaylist($videosDir, $fn) !== '';
+                        $encodeStatus = is_array($jobInfo) && $jobInfo['status'] !== ''
+                            ? $jobInfo['status']
+                            : ($hasHls ? 'ready' : 'pending');
                         $items[] = [
-                            'id' => (int) $row['id'],
+                            'id' => $vidId,
                             'title' => trim(strip_tags((string) ($row['title'] ?? ''))),
                             'description' => trim(strip_tags((string) ($row['description'] ?? ''))),
                             'category_id' => (int) ($row['categories_id'] ?? 0),
@@ -262,12 +269,14 @@ try {
                             'top10_rank' => isset($row['top10_rank']) && $row['top10_rank'] !== null ? (int) $row['top10_rank'] : null,
                             'intro_start_sec' => (int) ($row['intro_start_sec'] ?? 0),
                             'intro_end_sec' => (int) ($row['intro_end_sec'] ?? 0),
-                            'access_tier' => (string) ($row['access_tier'] ?? 'subscriber'),
+                            'access_tier' => CustomPlatformVideoMeta::normalizeAccessTier($row['access_tier'] ?? 'premium'),
                             'is_hidden' => !empty($row['is_hidden_takedown']) || ((string) ($row['status'] ?? 'a') !== 'a'),
+                            'encode_status' => $encodeStatus,
+                            'encode_error' => is_array($jobInfo) ? ($jobInfo['error_msg'] ?? '') : '',
                             'views_count' => (int) ($row['views_count'] ?? 0),
                             'duration' => trim((string) ($row['duration'] ?? '')),
                             'thumb' => $thumb,
-                            'watchUrl' => $rootUrl . 'video/' . (int) $row['id'] . '/' . rawurlencode((string) ($row['clean_title'] ?? '')),
+                            'watchUrl' => $rootUrl . 'video/' . $vidId . '/' . rawurlencode((string) ($row['clean_title'] ?? '')),
                         ];
                     }
                     sqlDAL::close($res);
@@ -382,7 +391,7 @@ try {
                 $description = trim(strip_tags((string) ($_POST['description'] ?? '')));
                 $categoryId = (int) ($_POST['categories_id'] ?? 1);
                 $translator = trim(strip_tags((string) ($_POST['translator_name'] ?? '')));
-                $accessTier = strtolower(trim((string) ($_POST['access_tier'] ?? 'subscriber')));
+                $accessTier = CustomPlatformVideoMeta::normalizeAccessTier((string) ($_POST['access_tier'] ?? 'premium'));
                 $introStart = max(0, (int) ($_POST['intro_start_sec'] ?? 0));
                 $introEnd = max(0, (int) ($_POST['intro_end_sec'] ?? 0));
                 $top10Rank = CustomPlatformVideoMeta::cleanTop10Rank($_POST['top10_rank'] ?? null);
@@ -390,9 +399,6 @@ try {
 
                 if ($title === '' || mb_strlen($title) > 220) {
                     throw new Exception('Title is required (max 220 characters).');
-                }
-                if (!in_array($accessTier, ['free', 'subscriber'], true)) {
-                    $accessTier = 'subscriber';
                 }
 
                 $cleanTitle = strtolower(trim((string) preg_replace('/[^a-zA-Z0-9]+/', '-', $title), '-'));
@@ -506,32 +512,7 @@ try {
                     }
                     $uploadedFileSize = $vidSize;
 
-                    // Package into local HLS (index.m3u8) safely via proc_open with explicit argv array
-                    $ffmpegBin = is_executable('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : '';
-                    if ($ffmpegBin !== '') {
-                        $m3u8Path = $targetDir . DIRECTORY_SEPARATOR . 'index.m3u8';
-                        $hlsCmd = [
-                            $ffmpegBin, '-y', '-loglevel', 'error',
-                            '-i', $destMp4,
-                            '-c', 'copy',
-                            '-f', 'hls',
-                            '-hls_time', '4',
-                            '-hls_list_size', '0',
-                            '-hls_segment_filename', $targetDir . DIRECTORY_SEPARATOR . 'seg_%03d.ts',
-                            $m3u8Path,
-                        ];
-                        // Fixed /usr/bin/ffmpeg binary + argv array (no shell invocation; $destMp4 allowlisted in realpath($videosDir))
-                        // nosemgrep: php.lang.security.tainted-exec.tainted-exec, php.lang.security.exec-use
-                        $p = proc_open($hlsCmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-                        if (is_resource($p)) {
-                            stream_get_contents($pipes[1]);
-                            stream_get_contents($pipes[2]);
-                            fclose($pipes[1]);
-                            fclose($pipes[2]);
-                            proc_close($p);
-                        }
-                    }
-
+                    // Probe duration quickly with ffprobe (adaptive 720p/480p HLS encoding runs asynchronously via avideo-encoder)
                     $ffprobeBin = is_executable('/usr/bin/ffprobe') ? '/usr/bin/ffprobe' : '';
                     if ($ffprobeBin !== '') {
                         $probeCmd = [
@@ -604,10 +585,30 @@ try {
                         'intro_end_sec' => $introEnd,
                         'access_tier' => $accessTier,
                     ]);
+                    if ($uploadedFileSize > 0) {
+                        $jobId = CustomPlatformVideoMeta::enqueueEncodeJob($videoId, $filename, $filename . '.mp4');
+                        $response['encode_job_id'] = $jobId;
+                        $response['encode_status'] = 'queued';
+                        $response['msg'] .= ' Queued for background 720p/480p adaptive HLS encoding.';
+                    }
                 }
 
                 CustomPlatformVideoMeta::clearAVideoFileCache($videosDir);
                 $response['videos_id'] = $videoId;
+                break;
+
+            case 'set_access_tier':
+                $videoId = (int) ($_POST['videos_id'] ?? 0);
+                $rawTier = strtolower(trim((string) ($_POST['access_tier'] ?? '')));
+                if ($videoId <= 0 || !in_array($rawTier, ['free', 'premium'], true)) {
+                    throw new Exception('Invalid video ID or access tier.');
+                }
+                CustomPlatformVideoMeta::upsert($videoId, ['access_tier' => $rawTier]);
+                CustomPlatformVideoMeta::clearAVideoFileCache($videosDir);
+                $response['access_tier'] = $rawTier;
+                $response['msg'] = $rawTier === 'free'
+                    ? 'Updated to FREE (anyone can watch with no account).'
+                    : 'Updated to PREMIUM (requires active Daily/Weekly/Monthly pass).';
                 break;
 
             case 'toggle_takedown':
@@ -657,6 +658,7 @@ try {
                 }
                 sqlDAL::writeSql('DELETE FROM playlists_has_videos WHERE videos_id = ?', 'i', [$videoId]);
                 sqlDAL::writeSql('DELETE FROM videos_statistics WHERE videos_id = ?', 'i', [$videoId]);
+                sqlDAL::writeSql('DELETE FROM custom_platform_encode_jobs WHERE videos_id = ?', 'i', [$videoId]);
                 sqlDAL::writeSql('DELETE FROM custom_platform_video_meta WHERE videos_id = ?', 'i', [$videoId]);
                 sqlDAL::writeSql('DELETE FROM videos WHERE id = ?', 'i', [$videoId]);
 
@@ -762,25 +764,27 @@ try {
                     $newExpiry = date('Y-m-d H:i:s', $baseTs + 30 * 86400);
                     $noteVal = $notes !== '' ? $notes : 'Manual +30 Days admin grant';
                     sqlDAL::writeSql(
-                        'INSERT INTO custom_platform_user_subscriptions (users_id, expires_at, notes, updated_by, updated_at) '
-                        . 'VALUES (?, ?, ?, ?, NOW()) '
-                        . 'ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at), notes = VALUES(notes), updated_by = VALUES(updated_by), updated_at = NOW()',
+                        'INSERT INTO custom_platform_user_subscriptions (users_id, plan_code, max_devices, status, expires_at, notes, updated_by, updated_at) '
+                        . "VALUES (?, 'monthly', 2, 'active', ?, ?, ?, NOW()) "
+                        . "ON DUPLICATE KEY UPDATE plan_code = 'monthly', max_devices = 2, status = 'active', expires_at = VALUES(expires_at), notes = VALUES(notes), updated_by = VALUES(updated_by), updated_at = NOW()",
                         'issi',
                         [$targetUserId, $newExpiry, $noteVal, $adminId]
                     );
-                    $response['msg'] = "Granted +30 days Active Subscriber access (expires {$newExpiry}).";
+                    $response['msg'] = "Granted +30 days Monthly Pass (2 devices, expires {$newExpiry}).";
                 } else {
                     sqlDAL::writeSql(
                         'DELETE FROM users_has_users_groups WHERE users_id = ? AND users_groups_id = ?',
                         'ii',
                         [$targetUserId, $grpId]
                     );
+                    CustomPlatformVideoMeta::clearAllUserStreams($targetUserId);
+                    sqlDAL::writeSql('DELETE FROM custom_platform_offline_keys WHERE users_id = ?', 'i', [$targetUserId]);
                     $revokedAt = date('Y-m-d H:i:s', time() - 60);
                     $noteVal = $notes !== '' ? $notes : 'Revoked by admin';
                     sqlDAL::writeSql(
-                        'INSERT INTO custom_platform_user_subscriptions (users_id, expires_at, notes, updated_by, updated_at) '
-                        . 'VALUES (?, ?, ?, ?, NOW()) '
-                        . 'ON DUPLICATE KEY UPDATE expires_at = VALUES(expires_at), notes = VALUES(notes), updated_by = VALUES(updated_by), updated_at = NOW()',
+                        'INSERT INTO custom_platform_user_subscriptions (users_id, plan_code, max_devices, status, expires_at, notes, updated_by, updated_at) '
+                        . "VALUES (?, NULL, 1, 'revoked', ?, ?, ?, NOW()) "
+                        . "ON DUPLICATE KEY UPDATE status = 'revoked', expires_at = VALUES(expires_at), notes = VALUES(notes), updated_by = VALUES(updated_by), updated_at = NOW()",
                         'issi',
                         [$targetUserId, $revokedAt, $noteVal, $adminId]
                     );

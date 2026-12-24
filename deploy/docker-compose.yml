@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 services:
   avideo-web:
     build:
@@ -5,9 +11,11 @@ services:
       dockerfile: deploy/Dockerfile.web
     container_name: avideo-web
     restart: unless-stopped
+    logging: *default-logging
     env_file:
       - .env
     environment:
+      APP_ENV: production
       DB_HOST: ${DB_HOST:-mariadb}
       DB_PORT: ${DB_PORT:-3306}
       DB_NAME: ${DB_NAME:-avideo}
@@ -31,6 +39,7 @@ services:
     image: mariadb:11.4
     container_name: avideo-mariadb
     restart: unless-stopped
+    logging: *default-logging
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASS}
       MARIADB_DATABASE: ${DB_NAME:-avideo}
@@ -53,17 +62,27 @@ services:
       dockerfile: deploy/Dockerfile.encoder
     container_name: avideo-encoder
     restart: unless-stopped
+    logging: *default-logging
     env_file:
       - .env
     environment:
+      APP_ENV: production
+      DB_HOST: ${DB_HOST:-mariadb}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_NAME: ${DB_NAME:-avideo}
+      DB_USER: ${DB_USER:-avideo}
+      DB_PASS: ${DB_PASS}
+      VIDEOS_CONTAINER_PATH: /mnt/storage/videos
       AVIDEO_WEB_URL: https://${DOMAIN}/
       HLS_RENDITIONS: "720p:1280x720:2800k,480p:854x480:1400k"
       HLS_SEGMENT_DURATION: "6"
       FFMPEG_THREADS: ${FFMPEG_THREADS:-4}
+      DELETE_SOURCE_AFTER_HLS: ${DELETE_SOURCE_AFTER_HLS:-true}
     volumes:
       - ${VIDEOS_STORAGE_PATH:-/mnt/storage/videos}:/mnt/storage/videos
     depends_on:
-      - avideo-web
+      mariadb:
+        condition: service_healthy
     networks:
       - avideo-net
 
@@ -71,6 +90,7 @@ services:
     image: caddy:2-alpine
     container_name: avideo-caddy
     restart: unless-stopped
+    logging: *default-logging
     environment:
       DOMAIN: ${DOMAIN}
     ports:

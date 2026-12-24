@@ -10,11 +10,23 @@
         -Server
     }
 
+    # Block frontend-preview if ever accidentally present on disk
+    @previewPath {
+        path_regexp preview (?i)^/frontend-preview(/|$)
+    }
+    respond @previewPath 404
+
     # Case-insensitive blocks for dotfiles, configs, logs, dumps, and scripts inside writable dirs
     @forbidden {
-        path_regexp forbidden (?i)^/(\.env|\.git|deploy/|scripts/|cache/|videos/.*\.(php[0-9a-z]*|phtml|phar|sh|log|sql|bak)$|.*\.(pem|crt|p12|pfx)$)
+        path_regexp forbidden (?i)^/(\.env|\.git|deploy/|scripts/|cache/|GUARDRAILS\.md$|videos/.*\.(php[0-9a-z]*|phtml|phar|sh|log|sql|bak)$|.*\.(pem|crt|p12|pfx)$)
     }
     respond @forbidden 403
+
+    # P0-4 mitigation: block unpatched v29.15.0 view/videoViewsInfo*.php reflected hash XSS + upstream view/about.php version leak
+    @blockedViews {
+        path_regexp blockedviews (?i)^/view/(videoViewsInfo(\.json|\.csv)?|about)\.php$
+    }
+    respond @blockedViews 403
 
     # CVE-2026-150654 mitigation: block /live and Live plugin routes while live streaming is unused
     @liveUnused {
@@ -22,20 +34,29 @@
     }
     respond @liveUnused 403
 
-    # CVE-2026-154350 mitigation: block un-throttled video_password query probes.
-    # Prefer User-Group gating (Active Subscribers + CustomPlatform) over video_password, and pair
-    # production edge deployments with Cloudflare/WAF or Caddy rate_limit (e.g. 20 req/min on /login
-    # and /plugin/CustomizeUser/confirmVideoPassword.php) when compiling Caddy with caddy-ratelimit.
+    # CVE-2026-154350 mitigation: block GET ?video_password= probes AND confirmVideoPassword POST/GET endpoint
     @videoPasswordQuery {
         query video_password=*
     }
     respond @videoPasswordQuery 403
 
-    # Case-insensitive block on direct unauthenticated raw video downloads (force HLS streaming)
-    @rawMedia {
-        path_regexp raw (?i)^/videos/.*\.(mp4|mov|mkv|avi|webm|flv)$
+    @videoPasswordEndpoint {
+        path_regexp vpass (?i)^/plugin/CustomizeUser/confirmVideoPassword\.php$
     }
-    respond @rawMedia 403
+    respond @videoPasswordEndpoint 403
+
+    # P0-1 paywall gate: block ALL direct static access to raw media AND HLS playlists/segments under /videos/
+    # Playback flows strictly through HMAC-signed /plugin/CustomPlatform/stream.php
+    @rawAndHlsMedia {
+        path_regexp raw (?i)^/videos/.*\.(mp4|mov|mkv|avi|webm|flv|m3u8|ts)$
+    }
+    respond @rawAndHlsMedia 403
+
+    # Route /signUp cleanly to hardened Queue Movies signup form (preserving query string)
+    @signupPath {
+        path_regexp signup (?i)^/signUp/?$
+    }
+    rewrite @signupPath /plugin/CustomPlatform/signup.php
 
     reverse_proxy avideo-web:80 {
         header_up X-Real-IP {remote_host}

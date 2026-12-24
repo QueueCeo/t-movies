@@ -1,14 +1,22 @@
 FROM php:8.2-cli-bookworm
 
-# Adaptive HLS (720p / 480p) FFmpeg transcoding worker container
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Adaptive HLS (720p / 480p) FFmpeg transcoding queue worker container
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o Acquire::Retries=5 update \
+    && apt-get install -y --no-install-recommends \
     ffmpeg \
     curl \
     ca-certificates \
+    && docker-php-ext-install mysqli pdo_mysql \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/encoder
 COPY scripts/encode_hls.sh /opt/encoder/encode_hls.sh
-RUN chmod +x /opt/encoder/encode_hls.sh
+COPY scripts/encoder_worker.php /opt/encoder/encoder_worker.php
+RUN sed -i 's/\r$//' /opt/encoder/encode_hls.sh /opt/encoder/encoder_worker.php \
+    && chmod +x /opt/encoder/encode_hls.sh
 
-CMD ["sh", "-c", "echo 'AVideo FFmpeg HLS Encoder ready (720p/480p adaptive renditions) on /mnt/storage/videos'; tail -f /dev/null"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD php -r '$f = getenv("ENCODER_HEARTBEAT_FILE") ?: "/tmp/encoder_worker.heartbeat"; exit((is_file($f) && (time() - (int) file_get_contents($f)) < 60) ? 0 : 1);'
+
+CMD ["php", "/opt/encoder/encoder_worker.php"]

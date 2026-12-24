@@ -357,6 +357,104 @@
             }, 2400);
         }
 
+        _buildAccessBadge(item) {
+            const isFree = String(item && item.accessTier ? item.accessTier : 'premium').toLowerCase() === 'free';
+            const badge = el('span', isFree ? 'nf-badge nf-badge--free' : 'nf-badge nf-badge--premium');
+            if (isFree) {
+                badge.textContent = 'FREE';
+            } else {
+                const locked = !this.isStandalone && item && item.canPlayNow === false;
+                badge.textContent = locked ? '🔒 PREMIUM' : 'PREMIUM';
+            }
+            return badge;
+        }
+
+        _registerServiceWorker() {
+            if (this.isStandalone || this._swRegistered) return;
+            this._swRegistered = true;
+            if ('serviceWorker' in navigator && this.config.swUrl) {
+                const swUrl = sanitizeUrl(this.config.swUrl);
+                if (swUrl) {
+                    const registerNow = () => {
+                        navigator.serviceWorker.register(swUrl, { scope: '/' }).catch(() => {
+                            // Service worker optional on unsupported contexts
+                        });
+                    };
+                    registerNow();
+                    window.addEventListener('load', () => {
+                        setTimeout(registerNow, 400);
+                    }, { once: true });
+                }
+            }
+        }
+
+        async startOfflineDownload(item, onProgressCb) {
+            const resetUi = () => {
+                if (typeof onProgressCb === 'function') {
+                    onProgressCb(0, '');
+                }
+            };
+            const vault = window.QueueOfflineVault;
+            if (!vault || !vault.isSupported()) {
+                resetUi();
+                this.showToast('Offline vault requires HTTPS or localhost.');
+                return;
+            }
+            if (!this.config.isLoggedIn) {
+                resetUi();
+                this.showToast('Sign in to save titles for offline watching.');
+                return;
+            }
+            const isFree = String(item.accessTier || 'premium').toLowerCase() === 'free';
+            if (!isFree && item.canPlayNow === false) {
+                resetUi();
+                this.showToast('Active Subscriber plan required to save Premium titles offline.');
+                return;
+            }
+            const videoId = String(item.videos_id || item.id || '');
+            if (!videoId) {
+                resetUi();
+                return;
+            }
+
+            let fullItem = item;
+            if (!fullItem.videoUrl && this.metaEndpoint) {
+                try {
+                    const res = await fetch(`${this.metaEndpoint}?videos_id=${encodeURIComponent(videoId)}`, { credentials: 'same-origin' });
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (data && data.ok && data.video) {
+                            fullItem = Object.assign({}, item, data.video);
+                        }
+                    }
+                } catch (_) {
+                    // keep existing item
+                }
+            }
+
+            try {
+                await vault.downloadTitle(fullItem, {
+                    csrfToken: this.csrfToken || '',
+                    offlineKeyEndpoint: this.config.offlineKeyEndpoint || '/plugin/CustomPlatform/api/offline_key.php',
+                    maxTitles: this.config.offlineMaxTitles || 5,
+                    onProgress: (p) => {
+                        if (typeof onProgressCb === 'function') {
+                            onProgressCb(p.percent, p.phase);
+                        }
+                    },
+                });
+                this.showToast(`Saved "${fullItem.title}" to Offline Downloads`);
+                if (this.activeNav === 'Downloads') {
+                    this._renderStandaloneRows();
+                }
+            } catch (err) {
+                if (typeof onProgressCb === 'function') {
+                    onProgressCb(0, '');
+                }
+                this.showToast(err && err.message ? err.message : 'Unable to save offline.');
+            }
+        }
+
         _buildToast() {
             this.toast = el('div', 'nf-toast', { role: 'status', 'aria-live': 'polite' });
             document.body.appendChild(this.toast);
@@ -518,6 +616,8 @@
             this.portalTitle.textContent = item.title || '';
             clearNode(this.portalMeta);
 
+            this.portalMeta.appendChild(this._buildAccessBadge(item));
+
             const hd = el('span', 'nf-badge nf-badge--hd');
             hd.textContent = 'HD';
             this.portalMeta.appendChild(hd);
@@ -605,16 +705,35 @@
             const actionBar = el('div', 'nf-hero-actions');
             this.modalPlayBtn = el('button', 'nf-btn-play', { type: 'button' });
             this.modalPlayBtn.textContent = '▶ Play';
+            this.modalOfflineBtn = el('button', 'nf-btn-glass nf-offline-btn', {
+                type: 'button',
+                'aria-label': 'Save title for offline viewing',
+            });
+            this.modalOfflineBtn.textContent = '⬇ Save Offline';
+            this.modalOfflineCancelBtn = el('button', 'nf-btn-glass nf-offline-cancel', {
+                type: 'button',
+                'aria-label': 'Cancel offline download',
+            });
+            this.modalOfflineCancelBtn.textContent = 'Cancel';
+            this.modalOfflineCancelBtn.style.display = 'none';
             this.modalListBtn = el('button', 'nf-circle-btn', { type: 'button', 'aria-label': 'Add to My List' });
             this.modalListBtn.textContent = '+';
             this.modalLikeBtn = el('button', 'nf-circle-btn', { type: 'button', 'aria-label': 'Like' });
             this.modalLikeBtn.textContent = '👍';
             actionBar.appendChild(this.modalPlayBtn);
+            actionBar.appendChild(this.modalOfflineBtn);
+            actionBar.appendChild(this.modalOfflineCancelBtn);
             actionBar.appendChild(this.modalListBtn);
             actionBar.appendChild(this.modalLikeBtn);
 
+            this.modalOfflineProgress = el('div', 'nf-offline-progress');
+            this.modalOfflineBar = el('div', 'nf-offline-progress-fill');
+            this.modalOfflineProgress.appendChild(this.modalOfflineBar);
+            this.modalOfflineProgress.style.display = 'none';
+
             overlay.appendChild(this.modalTitle);
             overlay.appendChild(actionBar);
+            overlay.appendChild(this.modalOfflineProgress);
 
             hero.appendChild(this.modalPoster);
             hero.appendChild(this.modalVideo);
@@ -686,6 +805,46 @@
             this.modalLikeBtn.addEventListener('click', () => {
                 if (this.modalItem) this.toggleLike(this.modalItem, this.modalLikeBtn);
             });
+            this.modalOfflineBtn.addEventListener('click', () => {
+                if (!this.modalItem) return;
+                const vid = String(this.modalItem.videos_id || this.modalItem.id || '');
+                if (this.modalOfflineBtn.dataset.saved === '1') {
+                    this.closeMoreInfo();
+                    this._goNav('Downloads');
+                    return;
+                }
+                this.modalOfflineBtn.disabled = true;
+                this.modalOfflineCancelBtn.style.display = 'inline-flex';
+                this.modalOfflineProgress.style.display = 'block';
+                this.modalOfflineBar.style.width = '4%';
+                this.startOfflineDownload(this.modalItem, (pct, phase) => {
+                    if (!this.modalItem || String(this.modalItem.videos_id || this.modalItem.id || '') !== vid) return;
+                    if (pct >= 100) {
+                        this.modalOfflineBar.style.width = '100%';
+                        this.modalOfflineBtn.textContent = '✓ Saved Offline';
+                        this.modalOfflineBtn.dataset.saved = '1';
+                        this.modalOfflineBtn.disabled = false;
+                        this.modalOfflineCancelBtn.style.display = 'none';
+                        setTimeout(() => {
+                            this.modalOfflineProgress.style.display = 'none';
+                        }, 600);
+                    } else if (pct > 0) {
+                        this.modalOfflineBar.style.width = `${pct}%`;
+                        this.modalOfflineBtn.textContent = phase || `Saving ${pct}%…`;
+                    } else {
+                        this.modalOfflineBtn.textContent = '⬇ Save Offline';
+                        this.modalOfflineBtn.dataset.saved = '0';
+                        this.modalOfflineBtn.disabled = false;
+                        this.modalOfflineCancelBtn.style.display = 'none';
+                        this.modalOfflineProgress.style.display = 'none';
+                    }
+                });
+            });
+            this.modalOfflineCancelBtn.addEventListener('click', () => {
+                if (this.modalItem && window.QueueOfflineVault) {
+                    window.QueueOfflineVault.cancelDownload(this.modalItem.videos_id || this.modalItem.id);
+                }
+            });
             this.seasonSelect.addEventListener('change', () => {
                 if (this.modalItem) this._renderEpisodesForSeason(this.modalItem, Number(this.seasonSelect.value));
             });
@@ -728,7 +887,35 @@
             this.modalPoster.src = sanitizeUrl(fullItem.backdrop || fullItem.poster || '') || createPosterBlobUrl(fullItem, false);
             this.modalPoster.alt = fullItem.title || '';
             this.modalTitle.textContent = fullItem.title || '';
-            this.modalPlayBtn.textContent = fullItem.progress > 0 ? '▶ Resume' : '▶ Play';
+            const isFreeModal = String(fullItem.accessTier || 'premium').toLowerCase() === 'free';
+            if (!this.isStandalone && fullItem.canPlayNow === false && !isFreeModal) {
+                this.modalPlayBtn.textContent = this.config.isLoggedIn ? '🔒 Subscribe to Watch' : '🔒 Sign In to Watch';
+            } else {
+                this.modalPlayBtn.textContent = fullItem.progress > 0 ? '▶ Resume' : '▶ Play';
+            }
+
+            // Configure Save Offline button visibility & saved state
+            const showOffline = Boolean(
+                !this.isStandalone &&
+                window.QueueOfflineVault &&
+                window.QueueOfflineVault.isSupported() &&
+                fullItem.videos_id &&
+                (isFreeModal || fullItem.canPlayNow !== false)
+            );
+            this.modalOfflineBtn.style.display = showOffline ? 'inline-flex' : 'none';
+            this.modalOfflineCancelBtn.style.display = 'none';
+            this.modalOfflineProgress.style.display = 'none';
+            this.modalOfflineBtn.disabled = false;
+            this.modalOfflineBtn.dataset.saved = '0';
+            this.modalOfflineBtn.textContent = '⬇ Save Offline';
+            if (showOffline && window.QueueOfflineVault) {
+                window.QueueOfflineVault.getItem(fullItem.videos_id).then((saved) => {
+                    if (saved && this.modalItem && Number(this.modalItem.videos_id || this.modalItem.id) === Number(saved.videoId)) {
+                        this.modalOfflineBtn.textContent = '✓ Saved Offline';
+                        this.modalOfflineBtn.dataset.saved = '1';
+                    }
+                }).catch(() => {});
+            }
 
             const inList = this.myList.has(String(fullItem.id));
             const isLiked = this.liked.has(String(fullItem.id));
@@ -737,6 +924,7 @@
             this.modalLikeBtn.classList.toggle('is-active', isLiked);
 
             clearNode(this.modalMetaLine);
+            this.modalMetaLine.appendChild(this._buildAccessBadge(fullItem));
             const yr = el('span');
             yr.textContent = `${fullItem.year || 2025} • ${fullItem.duration || '1h 52m'}`;
             const hd = el('span', 'nf-badge nf-badge--hd');
@@ -896,12 +1084,14 @@
                 row.addEventListener('click', () => {
                     this.closeMoreInfo();
                     this.playItem(seriesItem, {
+                        episodeVideoId: ep.id,
                         streamUrl: ep.videoUrl || seriesItem.videoUrl,
                         episodeLabel: `S${seasonNumber}:E${ep.number} • ${ep.title}`,
                         nextEpisode: nextEp ? Object.assign({}, nextEp, {
                             thumb: sanitizeUrl(nextEp.thumb || '') || createPosterBlobUrl(seriesItem, false),
                         }) : null,
                         onNextEpisode: (nxt) => this.playItem(seriesItem, {
+                            episodeVideoId: nxt.id,
                             streamUrl: nxt.videoUrl || seriesItem.videoUrl,
                             episodeLabel: `S${seasonNumber}:E${nxt.number} • ${nxt.title}`,
                         }),
@@ -929,12 +1119,14 @@
 
             // Enforce require_login_to_watch / subscriber gate cleanly on Play (browsing stays open)
             if (!this.isStandalone && item.canPlayNow === false) {
-                const loginTarget = sanitizeUrl(this.config.loginUrl || '/user') || '/user';
+                const targetUrl = this.config.isLoggedIn
+                    ? (sanitizeUrl(this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php') || '/plugin/CustomPlatform/subscribe.php')
+                    : (sanitizeUrl(this.config.loginUrl || '/user') || '/user');
                 this.showToast(this.config.isLoggedIn
                     ? 'Active Subscriber plan required to watch this title'
                     : 'Sign in to watch on Queue Movies');
                 setTimeout(() => {
-                    window.location.href = loginTarget;
+                    window.location.href = targetUrl;
                 }, 420);
                 return;
             }
@@ -1023,7 +1215,11 @@
             });
 
             this.navList = el('ul', 'nf-nav-links');
-            ['Home', 'Agasobanuye', 'Movies', 'Series', 'My List'].forEach((label) => {
+            const navTabs = ['Home', 'Agasobanuye', 'Movies', 'Series', 'My List'];
+            if (!this.isStandalone && window.QueueOfflineVault && window.QueueOfflineVault.isSupported()) {
+                navTabs.push('Downloads');
+            }
+            navTabs.forEach((label) => {
                 const li = el('li');
                 const btn = el('button', 'nf-nav-link' + (label === this.activeNav ? ' is-active' : ''), {
                     type: 'button',
@@ -1134,18 +1330,32 @@
             const menuActions = [];
             if (!this.isStandalone) {
                 if (this.config.isLoggedIn) {
+                    menuActions.push(['Plans & Devices', () => { window.location.href = sanitizeUrl(this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php') || '/plugin/CustomPlatform/subscribe.php'; }]);
                     menuActions.push(['My Profile & History', () => { window.location.href = sanitizeUrl(this.config.loginUrl || '/user') || '/user'; }]);
                     menuActions.push(['My List', () => { this.activeNav = 'My List'; this._updateNavActive(); this._renderStandaloneRows(); }]);
+                    if (window.QueueOfflineVault && window.QueueOfflineVault.isSupported()) {
+                        menuActions.push(['Offline Downloads', () => { this._goNav('Downloads'); }]);
+                    }
                     if (this.config.isAdmin) {
                         if (this.config.adminUrl) {
                             menuActions.push(['Queue Admin Panel', () => { window.location.href = sanitizeUrl(this.config.adminUrl) || '/plugin/CustomPlatform/admin/'; }]);
                         }
                         menuActions.push(['AVideo Video Manager', () => { window.location.href = sanitizeUrl(this.config.uploadUrl || '/mvideos') || '/mvideos'; }]);
                     }
-                    menuActions.push(['Sign Out', () => { window.location.href = sanitizeUrl(this.config.logoutUrl || '/logoff') || '/logoff'; }]);
+                    menuActions.push(['Sign Out', async () => {
+                        if (window.QueueOfflineVault) {
+                            try { await window.QueueOfflineVault.purgePremium(); } catch (_) {}
+                        }
+                        window.location.href = sanitizeUrl(this.config.logoutUrl || '/logoff') || '/logoff';
+                    }]);
                 } else {
-                    menuActions.push(['Sign In / Subscribe', () => { window.location.href = sanitizeUrl(this.config.loginUrl || '/user') || '/user'; }]);
+                    menuActions.push(['Create Account', () => { window.location.href = '/plugin/CustomPlatform/signup.php'; }]);
+                    menuActions.push(['Sign In', () => { window.location.href = sanitizeUrl(this.config.loginUrl || '/user') || '/user'; }]);
+                    menuActions.push(['Plans & Pricing (500 RWF+)', () => { window.location.href = sanitizeUrl(this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php') || '/plugin/CustomPlatform/subscribe.php'; }]);
                     menuActions.push(['My List', () => { this.activeNav = 'My List'; this._updateNavActive(); this._renderStandaloneRows(); }]);
+                    if (window.QueueOfflineVault && window.QueueOfflineVault.isSupported()) {
+                        menuActions.push(['Offline Downloads', () => { this._goNav('Downloads'); }]);
+                    }
                 }
             } else {
                 menuActions.push(['My List', () => { this.activeNav = 'My List'; this._updateNavActive(); this._renderStandaloneRows(); }]);
@@ -1236,6 +1446,9 @@
                     },
                 },
                 { key: 'My List', label: 'My List', d: 'M12 5v14M5 12h14', onClick: () => this._goNav('My List') },
+                ...(!this.isStandalone && window.QueueOfflineVault && window.QueueOfflineVault.isSupported()
+                    ? [{ key: 'Downloads', label: 'Downloads', d: 'M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2', onClick: () => this._goNav('Downloads') }]
+                    : []),
                 {
                     key: 'Account', label: 'Account', d: 'M20 21a8 8 0 0 0-16 0M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
                     onClick: (e) => {
@@ -1268,7 +1481,7 @@
                 const key = btn.getAttribute('data-bottom');
                 let active = false;
                 if (key === 'Search') active = searchOpen;
-                else if (key === 'Home' || key === 'My List') active = !searchOpen && this.activeNav === key;
+                else if (key === 'Home' || key === 'My List' || key === 'Downloads') active = !searchOpen && this.activeNav === key;
                 btn.classList.toggle('is-active', active);
             });
         }
@@ -1292,6 +1505,23 @@
                 b.addEventListener('click', () => this._goNav(label));
                 links.appendChild(b);
             });
+            if (!this.isStandalone) {
+                const legalLinks = [
+                    { label: 'Subscribe', url: this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php' },
+                    { label: 'About', url: '/plugin/CustomPlatform/pages/about.php' },
+                    { label: 'Terms', url: '/plugin/CustomPlatform/pages/terms.php' },
+                    { label: 'Privacy', url: '/plugin/CustomPlatform/pages/privacy.php' },
+                    { label: 'Refunds', url: '/plugin/CustomPlatform/pages/refunds.php' },
+                    { label: 'DMCA', url: '/plugin/CustomPlatform/pages/dmca.php' },
+                ];
+                legalLinks.forEach((lnk) => {
+                    const safe = sanitizeUrl(lnk.url);
+                    if (!safe) return;
+                    const a = el('a', 'nf-footer-link', { href: safe });
+                    a.textContent = lnk.label;
+                    links.appendChild(a);
+                });
+            }
             FOOTER_LINKS.forEach((lnk) => {
                 const safe = sanitizeUrl(lnk && lnk.url);
                 if (!safe || !lnk.label) return;
@@ -1320,7 +1550,7 @@
             this.searchHeading.textContent = 'Explore Catalog';
 
             this.searchChips = el('div', 'nf-filter-chips');
-            ['All', ...this.categories].forEach((cat) => {
+            ['All', 'Free', 'Premium', ...this.categories].forEach((cat) => {
                 const chip = el('button', 'nf-chip' + (cat === 'All' ? ' is-active' : ''), {
                     type: 'button',
                     'data-cat': cat,
@@ -1373,7 +1603,17 @@
             const q = (this.searchInput.value || '').trim().toLowerCase();
             const cat = this.activeSearchFilter;
             const matches = this.catalog.filter((item) => {
-                const catMatch = cat === 'All' || (item.categories || []).includes(cat) || (item.genres || []).includes(cat);
+                const tier = String(item.accessTier || 'premium').toLowerCase();
+                let catMatch = false;
+                if (cat === 'All') {
+                    catMatch = true;
+                } else if (cat === 'Free') {
+                    catMatch = tier === 'free';
+                } else if (cat === 'Premium') {
+                    catMatch = tier !== 'free';
+                } else {
+                    catMatch = (item.categories || []).includes(cat) || (item.genres || []).includes(cat);
+                }
                 if (!catMatch) return false;
                 if (!q) return true;
                 return (
@@ -1461,6 +1701,7 @@
 
             const content = el('div', 'nf-hero-content');
             const meta = el('div', 'nf-hero-meta');
+            meta.appendChild(this._buildAccessBadge(featured));
             const newBadge = el('span', 'nf-badge nf-badge--new');
             newBadge.textContent = 'FEATURED';
             const hdBadge = el('span', 'nf-badge nf-badge--hd');
@@ -1554,6 +1795,10 @@
             if (this.activeTranslatorFilter !== 'All') {
                 scoped = scoped.filter((i) => i.translator === this.activeTranslatorFilter);
             }
+            if (this.activeNav === 'Downloads') {
+                this._renderDownloadsView();
+                return;
+            }
             if (this.activeNav === 'My List') {
                 const listItems = scoped.filter((i) => this.myList.has(String(i.id)));
                 this.mainEl.appendChild(this._buildCarouselRow({
@@ -1603,6 +1848,16 @@
                 }));
             }
 
+            // Free to Watch Row (instant zero-login playback)
+            const freeItems = scoped.filter((i) => String(i.accessTier || 'premium').toLowerCase() === 'free');
+            if (freeItems.length > 0 && this.activeNav === 'Home') {
+                this.mainEl.appendChild(this._buildCarouselRow({
+                    id: 'free-to-watch',
+                    title: 'Free to Watch',
+                    items: freeItems,
+                }));
+            }
+
             // Curated Category Rows
             const rowSpecs = [
                 ['agasobanuye', 'Agasobanuye — Newly Translated', (i) => Boolean(i.translator)],
@@ -1616,6 +1871,113 @@
                 if (items.length > 0) {
                     this.mainEl.appendChild(this._buildCarouselRow({ id, title, items }));
                 }
+            });
+        }
+
+        _renderDownloadsView() {
+            const section = el('section', 'nf-row-section nf-downloads-section', { id: 'nf-row-downloads' });
+            const header = el('div', 'nf-row-header');
+            const title = el('h2', 'nf-row-title');
+            title.textContent = 'Offline Downloads';
+            const usagePill = el('span', 'nf-badge nf-badge--hd nf-tabular');
+            usagePill.textContent = 'Loading…';
+            header.appendChild(title);
+            header.appendChild(usagePill);
+            section.appendChild(header);
+
+            const note = el('p', 'nf-downloads-note');
+            note.textContent = 'Saved titles stay encrypted inside Queue Movies (AES-256-GCM) and remain playable without internet until expiry.';
+            section.appendChild(note);
+
+            const grid = el('div', 'nf-downloads-grid');
+            section.appendChild(grid);
+            this.mainEl.appendChild(section);
+
+            const vault = window.QueueOfflineVault;
+            if (!vault || !vault.isSupported()) {
+                usagePill.textContent = 'Unavailable';
+                const p = el('p');
+                p.style.color = '#9CA3AF';
+                p.textContent = 'Offline downloads require HTTPS (or localhost) with IndexedDB & Web Crypto support.';
+                grid.appendChild(p);
+                return;
+            }
+
+            vault.listItems().then(({ items, totalBytes }) => {
+                const maxTitles = Number(this.config.offlineMaxTitles || 5);
+                usagePill.textContent = `${items.length}/${maxTitles} titles • ${vault.formatBytes(totalBytes)}`;
+                clearNode(grid);
+                if (!items.length) {
+                    const empty = el('p');
+                    empty.style.color = '#9CA3AF';
+                    empty.textContent = 'No offline titles saved yet. Open any title and click "⬇ Save Offline" to watch without internet.';
+                    grid.appendChild(empty);
+                    return;
+                }
+                items.forEach((saved) => {
+                    const card = el('article', 'nf-downloads-card');
+                    const thumbWrap = el('div', 'nf-downloads-thumb');
+                    const img = el('img', '', { alt: saved.title || 'Saved title' });
+                    if (saved.posterBlob instanceof Blob) {
+                        img.src = URL.createObjectURL(saved.posterBlob);
+                    } else {
+                        img.src = createPosterBlobUrl({ id: saved.videoId, title: saved.title }, false);
+                    }
+                    thumbWrap.appendChild(img);
+
+                    const body = el('div', 'nf-downloads-body');
+                    const topMeta = el('div', 'nf-badge-group');
+                    topMeta.appendChild(this._buildAccessBadge({ accessTier: saved.accessTier, canPlayNow: true }));
+                    const expBadge = el('span', 'nf-badge nf-badge--hd nf-tabular');
+                    expBadge.textContent = vault.formatRemaining(saved.expiresAt);
+                    topMeta.appendChild(expBadge);
+
+                    const h = el('h3', 'nf-downloads-title');
+                    h.textContent = saved.title || 'Saved Title';
+
+                    const meta = el('div', 'nf-downloads-meta nf-tabular');
+                    const parts = [vault.formatBytes(saved.totalBytes), `${saved.segmentCount || 0} chunks`];
+                    if (saved.translator) parts.unshift(`🎙 ${saved.translator}`);
+                    meta.textContent = parts.join(' • ');
+
+                    const actions = el('div', 'nf-downloads-actions');
+                    const playBtn = el('button', 'nf-btn-play', { type: 'button' });
+                    playBtn.style.padding = '8px 14px';
+                    playBtn.style.fontSize = '0.84rem';
+                    playBtn.textContent = '▶ Play Offline';
+                    playBtn.addEventListener('click', () => {
+                        if (typeof window.openQueueCinemaPlayer === 'function') {
+                            window.openQueueCinemaPlayer(saved, {
+                                offline: true,
+                                streamUrl: `qm-offline://${saved.videoId}`,
+                            });
+                        }
+                    });
+
+                    const delBtn = el('button', 'nf-btn-glass', { type: 'button' });
+                    delBtn.style.padding = '8px 12px';
+                    delBtn.style.fontSize = '0.84rem';
+                    delBtn.textContent = 'Delete';
+                    delBtn.addEventListener('click', async () => {
+                        await vault.deleteItem(saved.videoId);
+                        this.showToast(`Deleted "${saved.title}" from Offline Downloads`);
+                        this._renderStandaloneRows();
+                    });
+
+                    actions.appendChild(playBtn);
+                    actions.appendChild(delBtn);
+
+                    body.appendChild(topMeta);
+                    body.appendChild(h);
+                    body.appendChild(meta);
+                    body.appendChild(actions);
+
+                    card.appendChild(thumbWrap);
+                    card.appendChild(body);
+                    grid.appendChild(card);
+                });
+            }).catch(() => {
+                usagePill.textContent = 'Error';
             });
         }
 
@@ -1719,9 +2081,10 @@
 
             const scrim = el('div', 'nf-card-scrim');
 
-            // Top Corner Badges (Feature 10: clean, zero text clutter)
+            // Top Corner Badges (Feature 10: clean, zero text clutter + FREE / PREMIUM tier pill)
             const topBadges = el('div', 'nf-card-badges-top');
             const leftGroup = el('div', 'nf-badge-group');
+            leftGroup.appendChild(this._buildAccessBadge(item));
             if (options.rank && options.rank <= 10) {
                 const t10 = el('span', 'nf-badge nf-badge--new');
                 t10.textContent = 'TOP 10';
@@ -1803,9 +2166,13 @@
         enhanceLiveAVideo() {
             const TRANSLATOR_REGEX = /(?:translator|narrator|agasobanuye|interpreter)\s*[:\-]\s*([^|\r\n,;]+)/i;
             const showBadges = this.config.showTranslatorBadge !== false;
+            this._registerServiceWorker();
+            if (window.QueueOfflineVault) {
+                window.QueueOfflineVault.purgeExpired().catch(() => {});
+            }
 
             // On live homepage (/), mount the full Queue Movies Netflix-grade UI backed by catalog.php
-            if (this.config.isHomePage && this.config.catalogEndpoint) {
+            if (this.config.isHomePage && (this.config.catalogEndpoint || this.config.offlineBoot)) {
                 if (typeof window.closeFlixFullScreen !== 'function') {
                     window.closeFlixFullScreen = function () {};
                 }
@@ -1827,6 +2194,13 @@
                 this.root.appendChild(this.mainEl);
                 this._renderSkeletonRows();
 
+                if (this.config.offlineBoot || !this.config.catalogEndpoint) {
+                    this.catalog = [];
+                    this.activeNav = 'Downloads';
+                    this.mountStandalone(liveRoot);
+                    return;
+                }
+
                 fetch(this.config.catalogEndpoint, { credentials: 'same-origin' })
                     .then((res) => (res.ok ? res.json() : null))
                     .then((payload) => {
@@ -1837,19 +2211,34 @@
                             this.appName = payload.appName || this.appName;
                             this.config.isLoggedIn = Boolean(payload.isLoggedIn);
                             this.config.isAdmin = Boolean(payload.isAdmin);
+                            this.config.isSubscriber = Boolean(payload.isSubscriber);
+                            this.config.subscriptionPlan = payload.subscriptionPlan || '';
+                            this.config.maxDevices = Number(payload.maxDevices || 0);
+                            this.config.deviceId = payload.deviceId || '';
+                            this.config.heartbeatEndpoint = payload.heartbeatEndpoint || this.config.heartbeatEndpoint;
+                            this.config.offlineKeyEndpoint = payload.offlineKeyEndpoint || this.config.offlineKeyEndpoint;
+                            this.config.offlineMaxTitles = Number(payload.offlineMaxTitles || this.config.offlineMaxTitles || 5);
                             this.config.userName = payload.userName || '';
                             this.config.adminUrl = payload.adminUrl || '';
                             this.config.loginUrl = payload.loginUrl || this.config.loginUrl;
+                            this.config.subscribeUrl = payload.subscribeUrl || this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php';
                             this.config.categories = Array.isArray(payload.categories) ? payload.categories : this.config.categories;
                             this.csrfToken = payload.csrfToken || '';
                             if (Array.isArray(payload.myListIds)) {
                                 this.myList = new Set(payload.myListIds.map(String));
+                            }
+                            // Wipe Premium offline vault titles if user logged out or subscription expired/revoked
+                            if (window.QueueOfflineVault && (!this.config.isLoggedIn || (!this.config.isSubscriber && !this.config.isAdmin))) {
+                                window.QueueOfflineVault.purgePremium().catch(() => {});
                             }
                         }
                         this.mountStandalone(liveRoot);
                     })
                     .catch(() => {
                         this.catalog = [];
+                        if (navigator.onLine === false && window.QueueOfflineVault) {
+                            this.activeNav = 'Downloads';
+                        }
                         this.mountStandalone(liveRoot);
                     });
                 return;

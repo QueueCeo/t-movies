@@ -19,12 +19,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python & bake latest branding
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
+      - name: Validate production domain in brand.json (reject placeholders)
+        id: brand
+        shell: bash
+        run: |
+          DOMAIN=$(python3 -c 'import json; print(json.load(open("brand.json"))["domain"].strip())')
+          if [ -z "$DOMAIN" ] || echo "$DOMAIN" | grep -qiE '(yourdomain\.com|example\.com|localhost|127\.0\.0\.1)'; then
+            echo "ERROR: brand.json domain '$DOMAIN' is still a placeholder! Set a real production domain before deploying." >&2
+            exit 1
+          fi
+          echo "domain=${DOMAIN}" >> "$GITHUB_OUTPUT"
 
       - name: Run scripts/apply_brand.py
         shell: bash
@@ -32,32 +43,31 @@ jobs:
           python3 -m pip install --upgrade pip pillow
           python3 scripts/apply_brand.py
 
-      - name: Resolve production domain from brand.json
-        id: brand
-        shell: bash
-        run: |
-          DOMAIN=$(python3 -c 'import json; print(json.load(open("brand.json"))["domain"])')
-          echo "domain=${DOMAIN}" >> "$GITHUB_OUTPUT"
-
-      - name: Configure ephemeral SSH key
+      - name: Configure ephemeral SSH key & pinned known_hosts
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
         run: |
+          if [ -z "$SERVER_HOST" ] || [ -z "$SERVER_SSH_KEY" ] || [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "ERROR: Required GitHub Secrets missing (SERVER_HOST, SERVER_SSH_KEY, SSH_KNOWN_HOSTS)." >&2
+            exit 1
+          fi
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
 
-      - name: Sync application code via rsync (preserving /mnt/storage/videos)
+      - name: Sync application code via rsync (preserving /mnt/storage/videos & excluding dev/preview files)
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
         run: |
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER}@${SERVER_HOST}" "mkdir -p /opt/avideo"
+          ssh -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key "${SERVER_USER}@${SERVER_HOST}" "mkdir -p /opt/avideo"
           rsync -az --delete \
             --exclude='.git/' \
             --exclude='.venv/' \
@@ -65,34 +75,51 @@ jobs:
             --exclude='deploy/.env' \
             --exclude='videos/' \
             --exclude='cache/*' \
-            -e "ssh -i ~/.ssh/deploy_key" \
+            --exclude='frontend-preview/' \
+            --exclude='scripts/seed_sample_catalog.php' \
+            --exclude='scripts/generate_sample_posters.py' \
+            --exclude='GUARDRAILS.md' \
+            -e "ssh -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key" \
             ./ "${SERVER_USER}@${SERVER_HOST}:/opt/avideo/"
 
-      - name: Restart services & run idempotent AVideo configuration
+      - name: Verify production deploy/.env, provision templates & restart services
         shell: bash
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
-          DOMAIN: ${{ steps.brand.outputs.domain }}
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-          AVIDEO_SALT: ${{ secrets.AVIDEO_SALT }}
-          PAYMENT_WEBHOOK_SECRET: ${{ secrets.PAYMENT_WEBHOOK_SECRET }}
         run: |
-          ssh -i ~/.ssh/deploy_key "${SERVER_USER}@${SERVER_HOST}" bash -s <<'REMOTE'
+          ssh -o StrictHostKeyChecking=yes -i ~/.ssh/deploy_key "${SERVER_USER}@${SERVER_HOST}" bash -s <<'REMOTE'
           set -euo pipefail
           cd /opt/avideo
+
+          # Verify /opt/avideo/deploy/.env exists with required non-placeholder keys (never print secret values)
+          if [ ! -f deploy/.env ]; then
+            echo "ERROR: /opt/avideo/deploy/.env is missing on server. Copy deploy/.env.example to deploy/.env and fill real production secrets." >&2
+            exit 1
+          fi
+
+          for key in DOMAIN DB_PASS DB_ROOT_PASS AVIDEO_SALT PAYMENT_WEBHOOK_SECRET; do
+            val=$(grep -E "^${key}=" deploy/.env | head -n1 | cut -d'=' -f2- | tr -d '\r' || true)
+            if [ -z "$val" ] || echo "$val" | grep -qiE '(REPLACE_WITH|yourdomain\.com|example\.com|changeme)'; then
+              echo "ERROR: deploy/.env key '${key}' is missing or still a placeholder." >&2
+              exit 1
+            fi
+          done
+
           mkdir -p /mnt/storage/videos
           if [ ! -f /mnt/storage/videos/configuration.php ]; then
-            cp videos/configuration.template.php /mnt/storage/videos/configuration.php
+            cp deploy/configuration.template.php /mnt/storage/videos/configuration.php
             chmod 640 /mnt/storage/videos/configuration.php
           fi
-          cp videos/.htaccess /mnt/storage/videos/.htaccess
+          cp deploy/videos.htaccess.template /mnt/storage/videos/.htaccess
+          chmod 644 /mnt/storage/videos/.htaccess
           chown -R 33:33 /mnt/storage/videos/configuration.php /mnt/storage/videos/.htaccess 2>/dev/null || true
+
           docker compose -f deploy/docker-compose.yml up -d --build --remove-orphans
           docker compose -f deploy/docker-compose.yml exec -T avideo-web php /var/www/html/scripts/configure_avideo.php
           REMOTE
 
-      - name: Verify HTTPS health check (and reject mod_rewrite canary page)
+      - name: Verify HTTPS health check & production security gates
         shell: bash
         env:
           DOMAIN: ${{ steps.brand.outputs.domain }}
@@ -102,10 +129,25 @@ jobs:
             echo "ERROR: AVideo mod_rewrite canary page detected!" >&2
             exit 1
           fi
-          echo "HTTPS health check passed for https://${DOMAIN}/"
+
+          PREVIEW_CODE=$(curl -sS -o /dev/null -w "%{http_code}" "https://${DOMAIN}/frontend-preview/")
+          if [ "$PREVIEW_CODE" != "404" ] && [ "$PREVIEW_CODE" != "403" ]; then
+            echo "ERROR: /frontend-preview/ returned HTTP ${PREVIEW_CODE} (expected 404/403)!" >&2
+            exit 1
+          fi
+
+          for blocked in "/videos/probe.mp4" "/videos/probe/index.m3u8" "/view/videoViewsInfo.php" "/live"; do
+            CODE=$(curl -sS -o /dev/null -w "%{http_code}" "https://${DOMAIN}${blocked}")
+            if [ "$CODE" != "403" ]; then
+              echo "ERROR: Protected path ${blocked} returned HTTP ${CODE} (expected 403)!" >&2
+              exit 1
+            fi
+          done
+
+          echo "All HTTPS health and production security checks passed for https://${DOMAIN}/"
 
       - name: Clean up ephemeral SSH key
         if: always()
         shell: bash
         run: |
-          rm -f ~/.ssh/deploy_key
+          rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts

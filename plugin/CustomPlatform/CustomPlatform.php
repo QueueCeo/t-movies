@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/Plugin.abstract.php';
+require_once __DIR__ . '/config/plans.php';
 require_once __DIR__ . '/Objects/VideoMeta.php';
 
 /**
@@ -57,7 +58,7 @@ class CustomPlatform extends PluginAbstract
         $obj->translatorsList = 'Rocky,Sankara,PK,Junior Giti';
         $obj->showTranslatorBadge = true;
         $obj->enableNetflixFrontend = true;
-        $obj->paywallPath = '/user';
+        $obj->paywallPath = '/plugin/CustomPlatform/subscribe.php';
         return $obj;
     }
 
@@ -101,33 +102,32 @@ class CustomPlatform extends PluginAbstract
             return -1;
         }
 
-        if (!empty($cfg->requireLoginToWatch) && $userId <= 0) {
-            return -1;
+        $tier = is_array($meta)
+            ? CustomPlatformVideoMeta::normalizeAccessTier($meta['access_tier'] ?? null)
+            : CustomPlatformVideoMeta::ACCESS_PREMIUM;
+
+        // Explicit FREE tier: allow zero-login guest streaming when free_requires_login is false
+        if ($tier === CustomPlatformVideoMeta::ACCESS_FREE) {
+            if (CustomPlatformPlans::freeRequiresLogin() && $userId <= 0) {
+                return -1;
+            }
+            return 0;
         }
 
-        // Explicit per-video free tier bypasses subscriber group gate
-        if (is_array($meta) && ($meta['access_tier'] ?? '') === CustomPlatformVideoMeta::ACCESS_FREE) {
-            return 0;
+        // PREMIUM tier: strictly require authenticated user + active unexpired pass
+        if ($userId <= 0) {
+            return -1;
         }
 
         if (empty($cfg->enforceSubscriberOnly) || $videoId <= 0) {
             return 0;
         }
 
-        if (!$this->isVideoRestricted($videoId, (string) ($cfg->restrictedCategories ?? ''))) {
-            return 0;
-        }
-
-        if ($userId <= 0) {
-            return -1;
-        }
-
         $groupName = trim((string) ($cfg->subscriberGroupName ?? self::DEFAULT_SUBSCRIBER_GROUP));
-        if (!$this->userBelongsToGroup($userId, $groupName)) {
-            return -1;
-        }
+        $inGroup = $this->userBelongsToGroup($userId, $groupName);
+        $activeSub = CustomPlatformVideoMeta::isSubscriptionActive($userId);
 
-        if (CustomPlatformVideoMeta::isSubscriptionExpired($userId)) {
+        if (!$activeSub && (!$inGroup || CustomPlatformVideoMeta::isSubscriptionExpired($userId))) {
             return -1;
         }
 
@@ -280,12 +280,19 @@ class CustomPlatform extends PluginAbstract
                 'logoUrl' => $rootUrl . 'view/img/brand/logo-navbar.png',
                 'fallbackLogoUrl' => $rootUrl . 'brand/logo.png',
                 'loginUrl' => $rootUrl . 'user',
+                'subscribeUrl' => $rootUrl . ltrim((string) ($cfg->paywallPath ?? '/plugin/CustomPlatform/subscribe.php'), '/'),
                 'logoutUrl' => $rootUrl . 'logoff',
                 'uploadUrl' => $rootUrl . 'mvideos',
                 'adminUrl' => $isAdmin ? ($rootUrl . 'plugin/CustomPlatform/admin/') : '',
                 'catalogEndpoint' => $rootUrl . 'plugin/CustomPlatform/api/catalog.php',
                 'metaEndpoint' => $rootUrl . 'plugin/CustomPlatform/api/frontend_meta.php',
                 'myListEndpoint' => $rootUrl . 'plugin/CustomPlatform/api/mylist.json.php',
+                'heartbeatEndpoint' => $rootUrl . 'plugin/CustomPlatform/api/stream_heartbeat.php',
+                'offlineKeyEndpoint' => $rootUrl . 'plugin/CustomPlatform/api/offline_key.php',
+                'swUrl' => $rootUrl . 'sw-queue.js',
+                'freeRequiresLogin' => CustomPlatformPlans::freeRequiresLogin(),
+                'offlineMaxTitles' => CustomPlatformPlans::offlineMaxTitles(),
+                'offlineMaxDays' => CustomPlatformPlans::offlineMaxDays(),
                 'showTranslatorBadge' => !empty($cfg->showTranslatorBadge),
                 'watchIntroStart' => is_array($currentMeta) ? (int) ($currentMeta['intro_start_sec'] ?? 0) : 0,
                 'watchIntroEnd' => is_array($currentMeta) ? (int) ($currentMeta['intro_end_sec'] ?? 0) : 0,
@@ -324,6 +331,12 @@ class CustomPlatform extends PluginAbstract
                 $hlsVer = (string) (@filemtime($hlsFile) ?: '1');
                 $hlsSrc = htmlspecialchars($rootUrl . 'node_modules/hls.js/dist/hls.min.js?v=' . $hlsVer, ENT_QUOTES, 'UTF-8');
                 $html .= '<script class="doNotSepareteTag" defer src="' . $hlsSrc . '"></script>' . "\n";
+            }
+            $vaultFile = $sysRoot . 'view/js/offline-vault.js';
+            if (file_exists($vaultFile)) {
+                $vaultVer = (string) (@filemtime($vaultFile) ?: '1');
+                $vaultSrc = htmlspecialchars($rootUrl . 'view/js/offline-vault.js?v=' . $vaultVer, ENT_QUOTES, 'UTF-8');
+                $html .= '<script class="doNotSepareteTag" defer src="' . $vaultSrc . '"></script>' . "\n";
             }
             $playerFile = $sysRoot . 'view/js/netflix-player.js';
             $uiFile = $sysRoot . 'view/js/netflix-ui.js';

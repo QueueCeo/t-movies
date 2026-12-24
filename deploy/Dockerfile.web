@@ -9,16 +9,17 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
     curl \
     ffmpeg \
     imagemagick \
+    libapache2-mod-xsendfile \
     libimage-exiftool-perl \
     unzip \
     ca-certificates \
     mariadb-client \
     && install-php-extensions mysqli pdo_mysql gd zip intl opcache exif bcmath sockets pcntl \
-    && a2enmod rewrite headers expires deflate remoteip \
+    && a2enmod rewrite headers expires deflate remoteip xsendfile \
     && rm -rf /var/lib/apt/lists/*
 
 # Production-hardened PHP upload, session cookie & runtime settings
-RUN printf "file_uploads = On\nupload_max_filesize = 10G\npost_max_size = 10G\nmax_execution_time = 7200\nmax_input_time = 7200\nmemory_limit = 512M\nexpose_php = Off\ndisplay_errors = Off\nlog_errors = On\nerror_log = /proc/self/fd/2\nsession.cookie_httponly = 1\nsession.cookie_samesite = Lax\nsession.use_strict_mode = 1\nopcache.enable = 1\nopcache.memory_consumption = 256\nopcache.max_accelerated_files = 20000\nopcache.validate_timestamps = 1\nopcache.revalidate_freq = 2\n" \
+RUN printf "file_uploads = On\nupload_max_filesize = 10G\npost_max_size = 10G\nmax_execution_time = 7200\nmax_input_time = 7200\nmemory_limit = 512M\nallow_url_include = Off\nexpose_php = Off\ndisplay_errors = Off\nlog_errors = On\nerror_log = /proc/self/fd/2\nsession.cookie_httponly = 1\nsession.cookie_samesite = Lax\nsession.use_strict_mode = 1\nopcache.enable = 1\nopcache.memory_consumption = 256\nopcache.max_accelerated_files = 20000\nopcache.validate_timestamps = 1\nopcache.revalidate_freq = 2\n" \
     > /usr/local/etc/php/conf.d/99-avideo.ini
 
 COPY deploy/apache-web.conf /etc/apache2/sites-available/000-default.conf

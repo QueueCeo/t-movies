@@ -34,6 +34,9 @@
         if (typeof raw !== 'string') return '';
         const trimmed = raw.trim();
         if (!trimmed) return '';
+        if (/^qm-offline:\/\/\d+$/.test(trimmed)) {
+            return trimmed;
+        }
         if (trimmed.startsWith('/') || trimmed.startsWith('./') || trimmed.startsWith('../')) {
             return trimmed;
         }
@@ -46,6 +49,95 @@
             return '';
         }
         return '';
+    }
+
+    function createOfflineVaultHlsLoader(BaseLoader) {
+        return class OfflineVaultHlsLoader extends BaseLoader {
+            constructor(config) {
+                super(config);
+                this._aborted = false;
+            }
+
+            abort() {
+                this._aborted = true;
+                if (super.abort) super.abort();
+            }
+
+            load(context, config, callbacks) {
+                const url = String(context && context.url ? context.url : '');
+                if (url.startsWith('qm-offline://')) {
+                    const videoId = url.slice('qm-offline://'.length);
+                    const now = performance.now();
+                    const vault = window.QueueOfflineVault;
+                    if (!vault) {
+                        callbacks.onError({ code: 500, text: 'Offline vault unavailable' }, context, null);
+                        return;
+                    }
+                    vault.getPlayableEntry(videoId).then((res) => {
+                        if (this._aborted) return;
+                        if (!res || !res.ok) {
+                            callbacks.onError({
+                                code: res && res.expired ? 410 : 404,
+                                text: (res && res.error) || 'Offline title expired',
+                            }, context, null);
+                            return;
+                        }
+                        const data = res.playlistText || '';
+                        const stats = {
+                            aborted: false,
+                            loaded: data.length,
+                            total: data.length,
+                            retry: 0,
+                            chunkCount: 1,
+                            bwEstimate: 0,
+                            loading: { start: now, first: performance.now(), end: performance.now() },
+                            parsing: { start: 0, end: 0 },
+                            buffering: { start: 0, first: 0, end: 0 },
+                        };
+                        callbacks.onSuccess({ url, data }, stats, context, null);
+                    }).catch((err) => {
+                        if (this._aborted) return;
+                        callbacks.onError({ code: 500, text: err ? err.message : 'Offline load error' }, context, null);
+                    });
+                    return;
+                }
+
+                if (url.startsWith('qm-offline-seg://')) {
+                    const rest = url.slice('qm-offline-seg://'.length);
+                    const parts = rest.split('/');
+                    const videoId = decodeURIComponent(parts[0] || '');
+                    const segIndex = Number(parts[1] || 0);
+                    const now = performance.now();
+                    const vault = window.QueueOfflineVault;
+                    if (!vault) {
+                        callbacks.onError({ code: 500, text: 'Offline vault unavailable' }, context, null);
+                        return;
+                    }
+                    vault.decryptSegment(videoId, segIndex).then((plainBuffer) => {
+                        if (this._aborted) return;
+                        const byteLen = plainBuffer ? plainBuffer.byteLength : 0;
+                        const stats = {
+                            aborted: false,
+                            loaded: byteLen,
+                            total: byteLen,
+                            retry: 0,
+                            chunkCount: 1,
+                            bwEstimate: 0,
+                            loading: { start: now, first: performance.now(), end: performance.now() },
+                            parsing: { start: 0, end: 0 },
+                            buffering: { start: 0, first: 0, end: 0 },
+                        };
+                        callbacks.onSuccess({ url, data: plainBuffer }, stats, context, null);
+                    }).catch((err) => {
+                        if (this._aborted) return;
+                        callbacks.onError({ code: 410, text: err ? err.message : 'Offline decrypt error' }, context, null);
+                    });
+                    return;
+                }
+
+                super.load(context, config, callbacks);
+            }
+        };
     }
 
     function formatTime(totalSeconds) {
@@ -88,6 +180,12 @@
             this.simDuration = 120;
             this.simTimer = null;
             this.hlsInstance = null;
+            this.activeStreamVideoId = 0;
+            this.isOfflinePlayback = false;
+            this.lastTokenRefreshAt = 0;
+            this.tokenRefreshing = false;
+            this.heartbeatTimer = null;
+            this.deviceLimitOpen = false;
 
             this.idleTimer = null;
             this.nextEpTimer = null;
@@ -151,9 +249,44 @@
             leftTop.appendChild(this.backBtn);
             leftTop.appendChild(this.titleEl);
 
+            const rightTop = el('div', 'nf-controls-group');
+            this.offlineSaveBtn = el('button', 'nf-btn-glass nf-player-offline-btn', {
+                type: 'button',
+                'aria-label': 'Save title offline',
+            });
+            this.offlineSaveBtn.textContent = '⬇ Save Offline';
+            this.offlineSaveBtn.style.display = 'none';
             this.translatorBadge = el('span', 'nf-badge nf-badge--translator');
+            rightTop.appendChild(this.offlineSaveBtn);
+            rightTop.appendChild(this.translatorBadge);
             this.topbar.appendChild(leftTop);
-            this.topbar.appendChild(this.translatorBadge);
+            this.topbar.appendChild(rightTop);
+
+            // Simultaneous Device Limit / Offline Expiry Notice Modal
+            this.noticeBackdrop = el('div', 'nf-player-notice-backdrop', {
+                role: 'alertdialog',
+                'aria-modal': 'true',
+                'aria-hidden': 'true',
+            });
+            this.noticeCard = el('div', 'nf-player-notice-card');
+            this.noticeTitle = el('h3', 'nf-player-notice-title');
+            this.noticeMsg = el('p', 'nf-player-notice-msg');
+            this.noticeDevices = el('ul', 'nf-player-notice-devices');
+            this.noticeActions = el('div', 'nf-player-notice-actions');
+            this.noticeManageLink = el('a', 'nf-btn-glass', { href: '/plugin/CustomPlatform/subscribe.php#devices' });
+            this.noticeManageLink.textContent = 'Manage Devices';
+            this.noticeUpgradeLink = el('a', 'nf-btn-play', { href: '/plugin/CustomPlatform/subscribe.php' });
+            this.noticeUpgradeLink.textContent = 'Upgrade to Monthly (10,000 RWF)';
+            this.noticeCloseBtn = el('button', 'nf-btn-glass', { type: 'button' });
+            this.noticeCloseBtn.textContent = 'Close';
+            this.noticeActions.appendChild(this.noticeUpgradeLink);
+            this.noticeActions.appendChild(this.noticeManageLink);
+            this.noticeActions.appendChild(this.noticeCloseBtn);
+            this.noticeCard.appendChild(this.noticeTitle);
+            this.noticeCard.appendChild(this.noticeMsg);
+            this.noticeCard.appendChild(this.noticeDevices);
+            this.noticeCard.appendChild(this.noticeActions);
+            this.noticeBackdrop.appendChild(this.noticeCard);
 
             // Floating Skip Intro Button
             this.skipIntroBtn = el('button', 'nf-skip-intro', {
@@ -338,6 +471,7 @@
             this.stage.appendChild(this.nextEpCard);
             this.stage.appendChild(this.trackPopover);
             this.stage.appendChild(this.controls);
+            this.stage.appendChild(this.noticeBackdrop);
 
             this.overlay.appendChild(this.stage);
             document.body.appendChild(this.overlay);
@@ -345,6 +479,23 @@
 
         _bindEvents() {
             this.backBtn.addEventListener('click', () => this.close());
+            this.noticeCloseBtn.addEventListener('click', () => this.close());
+            this.offlineSaveBtn.addEventListener('click', () => {
+                if (this.currentItem && window.queueNetflixUIInstance && typeof window.queueNetflixUIInstance.startOfflineDownload === 'function') {
+                    window.queueNetflixUIInstance.startOfflineDownload(this.currentItem, (pct, phase) => {
+                        if (pct >= 100) {
+                            this.offlineSaveBtn.textContent = '✓ Saved Offline';
+                            this.offlineSaveBtn.disabled = true;
+                        } else if (pct > 0) {
+                            this.offlineSaveBtn.textContent = `⬇ ${pct}%`;
+                        } else if (phase) {
+                            this.offlineSaveBtn.textContent = '⬇ Save Offline';
+                            this.offlineSaveBtn.disabled = false;
+                        }
+                    });
+                }
+            });
+            window.addEventListener('pagehide', () => this._sendStopBeacon());
             this.playPauseBtn.addEventListener('click', () => this.togglePlay());
             this.back10Btn.addEventListener('click', () => this.seekBy(-10));
             this.fwd10Btn.addEventListener('click', () => this.seekBy(10));
@@ -498,6 +649,12 @@
             const opts = options || {};
             this.previousFocus = document.activeElement;
             this.currentItem = item || {};
+            this.activeStreamVideoId = Number(opts.episodeVideoId || this.currentItem.videos_id || this.currentItem.id || 0) || 0;
+            this.isOfflinePlayback = Boolean(opts.offline) || /^qm-offline:\/\//.test(String(opts.streamUrl || item.videoUrl || ''));
+            this.lastTokenRefreshAt = 0;
+            this.tokenRefreshing = false;
+            this._hidePlayerNotice();
+            this._stopStreamHeartbeat(false);
             this.nextEpisode = opts.nextEpisode || null;
             this.onNextEpisode = typeof opts.onNextEpisode === 'function' ? opts.onNextEpisode : null;
             this.introStart = Number.isFinite(item.introStart) ? item.introStart : 5;
@@ -508,7 +665,9 @@
             this.trackPopover.classList.remove('is-open');
 
             this.titleMain.textContent = item.title || 'Now Playing';
-            this.titleSub.textContent = opts.episodeLabel || (item.year ? `${item.year} • ${item.duration || 'HD'}` : 'HD Cinema');
+            this.titleSub.textContent = this.isOfflinePlayback
+                ? 'Offline Vault • AES-256 Encrypted'
+                : (opts.episodeLabel || (item.year ? `${item.year} • ${item.duration || 'HD'}` : 'HD Cinema'));
             if (item.translator) {
                 this.translatorBadge.textContent = `Translator: ${item.translator}`;
                 this.translatorBadge.style.display = 'inline-flex';
@@ -516,6 +675,31 @@
             } else {
                 this.translatorBadge.style.display = 'none';
                 this.audioAgasBtn.textContent = 'Agasobanuye';
+            }
+
+            // Show Save Offline button in player topbar for online eligible streams
+            const cfg = window.CUSTOM_PLATFORM_FRONTEND || {};
+            const uiInst = window.queueNetflixUIInstance;
+            const canSaveOffline = Boolean(
+                !this.isOfflinePlayback &&
+                window.QueueOfflineVault &&
+                window.QueueOfflineVault.isSupported() &&
+                uiInst &&
+                !uiInst.isStandalone &&
+                (uiInst.config.isLoggedIn || cfg.isLoggedIn) &&
+                this.activeStreamVideoId > 0 &&
+                (item.accessTier === 'free' || item.canPlayNow !== false)
+            );
+            this.offlineSaveBtn.style.display = canSaveOffline ? 'inline-flex' : 'none';
+            this.offlineSaveBtn.disabled = false;
+            this.offlineSaveBtn.textContent = '⬇ Save Offline';
+            if (canSaveOffline && window.QueueOfflineVault) {
+                window.QueueOfflineVault.getItem(this.activeStreamVideoId).then((saved) => {
+                    if (saved && this.isOpen && this.activeStreamVideoId === Number(saved.videoId)) {
+                        this.offlineSaveBtn.textContent = '✓ Saved Offline';
+                        this.offlineSaveBtn.disabled = true;
+                    }
+                }).catch(() => {});
             }
 
             if (this.nextEpisode) {
@@ -531,7 +715,25 @@
             this.overlay.classList.add('is-open');
             this.overlay.setAttribute('aria-hidden', 'false');
 
-            if (streamUrl && navigator.onLine !== false) {
+            if (this.isOfflinePlayback && streamUrl && typeof window.Hls === 'function' && window.Hls.isSupported()) {
+                this._destroyHls();
+                this.usingSimulated = false;
+                this.canvas.style.display = 'none';
+                this.video.style.display = 'block';
+                this.video.muted = false;
+                this.muteBtn.textContent = '🔊';
+                const startPlay = () => {
+                    const playPromise = this.video.play();
+                    if (playPromise && typeof playPromise.catch === 'function') {
+                        playPromise.catch(() => {
+                            this.video.muted = true;
+                            this.muteBtn.textContent = '🔇';
+                            this.video.play().catch(() => {});
+                        });
+                    }
+                };
+                this._attachOfflineHlsStream(streamUrl, Number.isFinite(opts.startSeconds) ? opts.startSeconds : 0, startPlay);
+            } else if (streamUrl && navigator.onLine !== false) {
                 this._destroyHls();
                 this.usingSimulated = false;
                 this.canvas.style.display = 'none';
@@ -559,25 +761,14 @@
                     }
                 };
 
-                const isHls = /\.m3u8(\?.*)?$/i.test(streamUrl);
+                const isHls = /(\.m3u8(\b|[?&]|$)|\/plugin\/CustomPlatform\/stream\.php\b)/i.test(streamUrl);
                 if (isHls && typeof window.Hls === 'function' && window.Hls.isSupported()) {
-                    const hls = new window.Hls({ enableWorker: true });
-                    this.hlsInstance = hls;
-                    hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-                        startPlay();
-                    });
-                    hls.on(window.Hls.Events.ERROR, (_ev, data) => {
-                        if (data && data.fatal && this.isOpen && !this.usingSimulated) {
-                            this._destroyHls();
-                            this._activateSimulatedFallback(startAt);
-                        }
-                    });
-                    hls.loadSource(streamUrl);
-                    hls.attachMedia(this.video);
+                    this._attachHlsStream(streamUrl, startAt, startPlay);
                 } else {
                     this.video.src = streamUrl;
                     startPlay();
                 }
+                this._startStreamHeartbeat();
             } else {
                 this._activateSimulatedFallback(Number.isFinite(opts.startSeconds) ? opts.startSeconds : 4);
             }
@@ -585,6 +776,269 @@
             this._renderSubtitleLine();
             this._resetIdle();
             this.backBtn.focus();
+        }
+
+        _attachOfflineHlsStream(offlineUrl, startAt, startPlay) {
+            this._destroyHls();
+            const BaseLoader = window.Hls.DefaultConfig.loader;
+            const hls = new window.Hls({
+                enableWorker: false,
+                loader: createOfflineVaultHlsLoader(BaseLoader),
+            });
+            this.hlsInstance = hls;
+            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                if (startAt > 0 && Number.isFinite(startAt)) {
+                    try {
+                        this.video.currentTime = startAt;
+                    } catch (_) {
+                        // ignore
+                    }
+                }
+                startPlay();
+            });
+            hls.on(window.Hls.Events.ERROR, (_ev, data) => {
+                if (!data || !this.isOpen) return;
+                const code = Number(data.response && data.response.code ? data.response.code : 0);
+                if (code === 410 || data.fatal) {
+                    this._destroyHls();
+                    this.video.pause();
+                    this._showOfflineExpiredNotice((data.response && data.response.text) || 'This offline download has expired. Reconnect to renew.');
+                }
+            });
+            hls.loadSource(offlineUrl);
+            hls.attachMedia(this.video);
+        }
+
+        _attachHlsStream(streamUrl, startAt, startPlay) {
+            this._destroyHls();
+            const hls = new window.Hls({
+                enableWorker: true,
+                xhrSetup: (xhr) => {
+                    xhr.withCredentials = true;
+                },
+            });
+            this.hlsInstance = hls;
+            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+                if (startAt > 0 && Number.isFinite(startAt)) {
+                    try {
+                        this.video.currentTime = startAt;
+                    } catch (_) {
+                        // seek applied on loadedmetadata if not yet ready
+                    }
+                }
+                startPlay();
+            });
+            hls.on(window.Hls.Events.ERROR, (_ev, data) => {
+                if (!data || !this.isOpen || this.usingSimulated) return;
+                const httpCode = Number(data.response && data.response.code ? data.response.code : 0);
+                // Simultaneous device limit reached (HTTP 429)
+                if (httpCode === 429) {
+                    let parsed = null;
+                    try {
+                        const rawText = data.networkDetails && data.networkDetails.responseText
+                            ? data.networkDetails.responseText
+                            : (data.response && data.response.data ? String(data.response.data) : '');
+                        if (rawText) parsed = JSON.parse(rawText);
+                    } catch (_) {
+                        parsed = null;
+                    }
+                    this._showDeviceLimitNotice(parsed || {});
+                    return;
+                }
+                // Seamless recovery on mid-playback IP change (e.g. Wi-Fi <-> 4G) or token expiry (HTTP 403)
+                if (httpCode === 403 && this._canRefreshSignedStream()) {
+                    const resumeAt = Number.isFinite(this.video.currentTime) && this.video.currentTime > 0
+                        ? this.video.currentTime
+                        : startAt;
+                    this._refreshSignedStreamAndResume(resumeAt, startPlay);
+                    return;
+                }
+                if (data.fatal) {
+                    this._destroyHls();
+                    this._activateSimulatedFallback(startAt);
+                }
+            });
+            hls.loadSource(streamUrl);
+            hls.attachMedia(this.video);
+        }
+
+        _startStreamHeartbeat() {
+            this._stopStreamHeartbeat(false);
+            if (this.isOfflinePlayback || this.activeStreamVideoId <= 0) return;
+            const cfg = window.CUSTOM_PLATFORM_FRONTEND || {};
+            const uiInst = window.queueNetflixUIInstance;
+            const endpoint = sanitizeMediaUrl(cfg.heartbeatEndpoint || (uiInst && uiInst.config && uiInst.config.heartbeatEndpoint) || '');
+            const isLoggedIn = Boolean((uiInst && uiInst.config && uiInst.config.isLoggedIn) || cfg.isLoggedIn);
+            if (!endpoint || !isLoggedIn) return;
+
+            const ping = () => {
+                if (!this.isOpen || this.isOfflinePlayback || this.deviceLimitOpen) return;
+                const body = new URLSearchParams();
+                body.set('videos_id', String(this.activeStreamVideoId));
+                if (uiInst && uiInst.config && uiInst.config.deviceId) {
+                    body.set('device_id', String(uiInst.config.deviceId));
+                }
+                fetch(endpoint, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: body.toString(),
+                })
+                    .then((res) => res.json().catch(() => null).then((data) => ({ status: res.status, data })))
+                    .then(({ status, data }) => {
+                        if (!this.isOpen) return;
+                        if (status === 429 || (data && data.code === 'DEVICE_LIMIT_REACHED')) {
+                            this._showDeviceLimitNotice(data || {});
+                        }
+                    })
+                    .catch(() => {
+                        // Tolerate brief mobile Wi-Fi <-> 4G handoff hiccups
+                    });
+            };
+
+            ping();
+            this.heartbeatTimer = setInterval(ping, 30000);
+        }
+
+        _stopStreamHeartbeat(sendStop) {
+            if (this.heartbeatTimer) {
+                clearInterval(this.heartbeatTimer);
+                this.heartbeatTimer = null;
+            }
+            if (sendStop && !this.isOfflinePlayback && this.activeStreamVideoId > 0) {
+                this._sendStopBeacon();
+            }
+        }
+
+        _sendStopBeacon() {
+            if (!this.isOpen || this.isOfflinePlayback || this.activeStreamVideoId <= 0) return;
+            const cfg = window.CUSTOM_PLATFORM_FRONTEND || {};
+            const uiInst = window.queueNetflixUIInstance;
+            const endpoint = sanitizeMediaUrl(cfg.heartbeatEndpoint || (uiInst && uiInst.config && uiInst.config.heartbeatEndpoint) || '');
+            const isLoggedIn = Boolean((uiInst && uiInst.config && uiInst.config.isLoggedIn) || cfg.isLoggedIn);
+            if (!endpoint || !isLoggedIn) return;
+
+            const body = new URLSearchParams();
+            body.set('action', 'stop');
+            body.set('videos_id', String(this.activeStreamVideoId));
+            if (uiInst && uiInst.config && uiInst.config.deviceId) {
+                body.set('device_id', String(uiInst.config.deviceId));
+            }
+            if (navigator.sendBeacon) {
+                try {
+                    navigator.sendBeacon(endpoint, new Blob([body.toString()], { type: 'application/x-www-form-urlencoded' }));
+                    return;
+                } catch (_) {
+                    // fall back to keepalive fetch
+                }
+            }
+            fetch(endpoint, {
+                method: 'POST',
+                credentials: 'same-origin',
+                keepalive: true,
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: body.toString(),
+            }).catch(() => {});
+        }
+
+        _showDeviceLimitNotice(payload) {
+            this.deviceLimitOpen = true;
+            this._stopStreamHeartbeat(false);
+            this._destroyHls();
+            this.video.pause();
+            const maxDevices = Number(payload.max_devices || 1);
+            const activeCount = Number(payload.active_count || maxDevices);
+            const subUrl = sanitizeMediaUrl(payload.subscribe_url || '/plugin/CustomPlatform/subscribe.php') || '/plugin/CustomPlatform/subscribe.php';
+            const manageUrl = sanitizeMediaUrl(payload.manage_devices_url || `${subUrl}#devices`) || '/plugin/CustomPlatform/subscribe.php#devices';
+
+            this.noticeTitle.textContent = 'Device Limit Reached';
+            this.noticeMsg.textContent = `You're watching on the maximum number of devices for your plan (${activeCount}/${maxDevices}). Stop another stream, disconnect a device in Account, or upgrade to Monthly (10,000 RWF) for 2 devices at once.`;
+            this.noticeManageLink.href = manageUrl;
+            this.noticeManageLink.style.display = 'inline-flex';
+            this.noticeUpgradeLink.href = subUrl;
+            this.noticeUpgradeLink.style.display = 'inline-flex';
+
+            while (this.noticeDevices.firstChild) {
+                this.noticeDevices.removeChild(this.noticeDevices.firstChild);
+            }
+            const activeDevices = Array.isArray(payload.active_devices) ? payload.active_devices : [];
+            if (activeDevices.length > 0) {
+                this.noticeDevices.style.display = 'block';
+                activeDevices.forEach((dev) => {
+                    const li = el('li');
+                    const label = typeof dev === 'string' ? dev : (dev && dev.device_label ? dev.device_label : 'Browser');
+                    li.textContent = `Active: ${label}`;
+                    this.noticeDevices.appendChild(li);
+                });
+            } else {
+                this.noticeDevices.style.display = 'none';
+            }
+
+            this.noticeBackdrop.classList.add('is-open');
+            this.noticeBackdrop.setAttribute('aria-hidden', 'false');
+            this.noticeCloseBtn.focus();
+        }
+
+        _showOfflineExpiredNotice(message) {
+            this.deviceLimitOpen = true;
+            this.noticeTitle.textContent = 'Offline Download Expired';
+            this.noticeMsg.textContent = message || 'Your offline download has expired. Reconnect to the internet to renew.';
+            this.noticeDevices.style.display = 'none';
+            this.noticeManageLink.style.display = 'none';
+            this.noticeUpgradeLink.style.display = 'none';
+            this.noticeBackdrop.classList.add('is-open');
+            this.noticeBackdrop.setAttribute('aria-hidden', 'false');
+            this.noticeCloseBtn.focus();
+        }
+
+        _hidePlayerNotice() {
+            this.deviceLimitOpen = false;
+            if (this.noticeBackdrop) {
+                this.noticeBackdrop.classList.remove('is-open');
+                this.noticeBackdrop.setAttribute('aria-hidden', 'true');
+            }
+        }
+
+        _canRefreshSignedStream() {
+            const cfg = window.CUSTOM_PLATFORM_FRONTEND || {};
+            if (!cfg.metaEndpoint || this.activeStreamVideoId <= 0 || this.tokenRefreshing) {
+                return false;
+            }
+            return (Date.now() - this.lastTokenRefreshAt) >= 15000;
+        }
+
+        _refreshSignedStreamAndResume(resumeAt, startPlay) {
+            const cfg = window.CUSTOM_PLATFORM_FRONTEND || {};
+            const metaEndpoint = sanitizeMediaUrl(cfg.metaEndpoint || '');
+            if (!metaEndpoint || this.activeStreamVideoId <= 0) return;
+
+            this.tokenRefreshing = true;
+            this.lastTokenRefreshAt = Date.now();
+            const sep = metaEndpoint.includes('?') ? '&' : '?';
+            fetch(`${metaEndpoint}${sep}videos_id=${encodeURIComponent(String(this.activeStreamVideoId))}`, {
+                credentials: 'same-origin',
+            })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((payload) => {
+                    this.tokenRefreshing = false;
+                    if (!this.isOpen) return;
+                    const freshUrl = payload && payload.ok && payload.video && payload.video.canPlayNow
+                        ? sanitizeMediaUrl(payload.video.videoUrl || '')
+                        : '';
+                    if (freshUrl) {
+                        this._attachHlsStream(freshUrl, resumeAt, startPlay);
+                        return;
+                    }
+                    // Session expired or subscription revoked: stop playback cleanly instead of looping
+                    this.close();
+                })
+                .catch(() => {
+                    this.tokenRefreshing = false;
+                    if (this.isOpen && !this.usingSimulated) {
+                        this._destroyHls();
+                        this._activateSimulatedFallback(resumeAt);
+                    }
+                });
         }
 
         _destroyHls() {
@@ -600,7 +1054,10 @@
 
         close() {
             if (!this.isOpen) return;
+            this._stopStreamHeartbeat(true);
+            this._hidePlayerNotice();
             this.isOpen = false;
+            this.isOfflinePlayback = false;
             this._stopNextEpCountdown();
             this._stopSimulated();
             this._destroyHls();
