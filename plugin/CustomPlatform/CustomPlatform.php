@@ -248,6 +248,15 @@ class CustomPlatform extends PluginAbstract
             $html .= '<link class="doNotSepareteTag" rel="stylesheet" type="text/css" href="' . $cssHref . '" id="customPlatformBrandCSS" />' . "\n";
         }
 
+        // Hand-written overrides (phone bar, footer, login). Kept out of brand-theme.css because
+        // scripts/apply_brand.py regenerates that file on every deploy. Loaded after it so it wins.
+        $siteCssFile = $sysRoot . 'view/css/qm-site.css';
+        if (file_exists($siteCssFile)) {
+            $siteCssVer = (string) (@filemtime($siteCssFile) ?: '1');
+            $siteCssHref = htmlspecialchars($rootUrl . 'view/css/qm-site.css?v=' . $siteCssVer, ENT_QUOTES, 'UTF-8');
+            $html .= '<link class="doNotSepareteTag" rel="stylesheet" type="text/css" href="' . $siteCssHref . '" id="customPlatformSiteCSS" />' . "\n";
+        }
+
         $isHomePage = $this->isLiveHomePage();
         $isLoggedIn = class_exists('User') && User::isLogged();
         $isAdmin = $isLoggedIn && User::isAdmin();
