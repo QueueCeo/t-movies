@@ -274,15 +274,14 @@ if ($method === 'POST') {
 
 $csrfToken = $expectedCsrf;
 $signInHref = $rootUrl . 'user' . ($redirectUri !== '/' ? ('?redirectUri=' . rawurlencode($redirectUri)) : '');
-$e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 ?>
 <!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Create Account — <?php echo $e($appName); ?></title>
-    <link rel="icon" href="<?php echo $e($rootUrl . 'view/img/brand/favicon.ico'); ?>" />
+    <title>Create Account — <?php echo htmlspecialchars($appName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></title>
+    <link rel="icon" href="<?php echo htmlspecialchars($rootUrl . 'view/img/brand/favicon.ico', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
     <style>
         :root {
             --bg: #0B0F17;
@@ -440,9 +439,9 @@ $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 </head>
 <body>
     <main class="qmsu-card">
-        <a class="qmsu-brand" href="<?php echo $e($rootUrl); ?>">
-            <img src="<?php echo $e($logoUrl); ?>" alt="<?php echo $e($appName); ?>" />
-            <span><?php echo $e($appName); ?></span>
+        <a class="qmsu-brand" href="<?php echo htmlspecialchars($rootUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">
+            <img src="<?php echo htmlspecialchars($logoUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars($appName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
+            <span><?php echo htmlspecialchars($appName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></span>
         </a>
 
         <h1>Create Account</h1>
@@ -450,7 +449,7 @@ $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 
         <?php if ($successNotice !== ''): ?>
             <div class="qmsu-alert qmsu-alert--ok" role="status">
-                <?php echo $e($successNotice); ?>
+                <?php echo htmlspecialchars($successNotice, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
             </div>
         <?php endif; ?>
 
@@ -458,15 +457,15 @@ $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
             <div class="qmsu-alert qmsu-alert--err" role="alert">
                 <ul>
                     <?php foreach ($errors as $err): ?>
-                        <li><?php echo $e($err); ?></li>
+                        <li><?php echo htmlspecialchars($err, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></li>
                     <?php endforeach; ?>
                 </ul>
             </div>
         <?php endif; ?>
 
-        <form method="post" action="<?php echo $e($rootUrl . 'plugin/CustomPlatform/signup.php'); ?>" novalidate>
-            <input type="hidden" name="csrf_token" value="<?php echo $e($csrfToken); ?>" />
-            <input type="hidden" name="redirectUri" value="<?php echo $e($redirectUri); ?>" />
+        <form method="post" action="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/signup.php', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" novalidate>
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
+            <input type="hidden" name="redirectUri" value="<?php echo htmlspecialchars($redirectUri, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
 
             <div class="qmsu-hp" aria-hidden="true">
                 <label for="website_url">Leave blank</label>
@@ -475,22 +474,22 @@ $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
 
             <div class="qmsu-field">
                 <label for="qmsu-name">Full Name</label>
-                <input id="qmsu-name" name="name" type="text" required minlength="2" maxlength="80" autocomplete="name" value="<?php echo $e($formValues['name']); ?>" placeholder="e.g. Jean Bosco" />
+                <input id="qmsu-name" name="name" type="text" required minlength="2" maxlength="80" autocomplete="name" value="<?php echo htmlspecialchars($formValues['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" placeholder="e.g. Jean Bosco" />
             </div>
 
             <div class="qmsu-field">
                 <label for="qmsu-username">Username</label>
-                <input id="qmsu-username" name="username" type="text" required minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" autocomplete="username" value="<?php echo $e($formValues['username']); ?>" placeholder="e.g. jean_bosco" />
+                <input id="qmsu-username" name="username" type="text" required minlength="3" maxlength="30" pattern="[A-Za-z0-9._-]{3,30}" autocomplete="username" value="<?php echo htmlspecialchars($formValues['username'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" placeholder="e.g. jean_bosco" />
             </div>
 
             <div class="qmsu-field">
                 <label for="qmsu-email">Email</label>
-                <input id="qmsu-email" name="email" type="email" required maxlength="190" autocomplete="email" value="<?php echo $e($formValues['email']); ?>" placeholder="you@example.com" />
+                <input id="qmsu-email" name="email" type="email" required maxlength="190" autocomplete="email" value="<?php echo htmlspecialchars($formValues['email'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" placeholder="you@example.com" />
             </div>
 
             <div class="qmsu-field">
                 <label for="qmsu-phone">Phone Number <span class="qmsu-opt">(optional — MTN MoMo / Airtel Money)</span></label>
-                <input id="qmsu-phone" name="phone" type="tel" maxlength="24" autocomplete="tel" value="<?php echo $e($formValues['phone']); ?>" placeholder="+250788123456" />
+                <input id="qmsu-phone" name="phone" type="tel" maxlength="24" autocomplete="tel" value="<?php echo htmlspecialchars($formValues['phone'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" placeholder="+250788123456" />
             </div>
 
             <div class="qmsu-field">
@@ -507,9 +506,9 @@ $e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
         </form>
 
         <div class="qmsu-footer">
-            Already have an account? <a href="<?php echo $e($signInHref); ?>">Sign in</a>
+            Already have an account? <a href="<?php echo htmlspecialchars($signInHref, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Sign in</a>
             &nbsp;&middot;&nbsp;
-            <a href="<?php echo $e($rootUrl); ?>">Back to Home</a>
+            <a href="<?php echo htmlspecialchars($rootUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Back to Home</a>
         </div>
     </main>
 </body>

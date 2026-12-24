@@ -164,16 +164,15 @@ $expiresAt = is_array($subRow) && !empty($subRow['expires_at']) ? (string) $subR
 $activeDevices = ($isLoggedIn && $userId > 0) ? CustomPlatformVideoMeta::listActiveDevices($userId) : [];
 
 $csrfToken = function_exists('getToken') ? getToken(600) : '';
-$e = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $cssVer = (string) (@filemtime(dirname(__DIR__, 2) . '/view/css/brand-theme.css') ?: '1');
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title><?php echo $e('Plans & Subscription — ' . $appName); ?></title>
-    <link rel="icon" type="image/png" href="<?php echo $e($rootUrl . 'view/img/brand/icon-192.png'); ?>" />
-    <link rel="stylesheet" href="<?php echo $e($rootUrl . 'view/css/brand-theme.css?v=' . $cssVer); ?>" />
+    <title><?php echo htmlspecialchars('Plans & Subscription — ' . $appName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></title>
+    <link rel="icon" type="image/png" href="<?php echo htmlspecialchars($rootUrl . 'view/img/brand/icon-192.png', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
+    <link rel="stylesheet" href="<?php echo htmlspecialchars($rootUrl . 'view/css/brand-theme.css?v=' . $cssVer, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
     <style>
         body { background: var(--brand-bg, #0B0F17); color: var(--brand-text, #F5F7FA); font-family: Inter, system-ui, -apple-system, sans-serif; margin: 0; }
         .qms-wrap { max-width: 1100px; margin: 0 auto; padding: 28px 20px 64px; }
@@ -218,20 +217,20 @@ $cssVer = (string) (@filemtime(dirname(__DIR__, 2) . '/view/css/brand-theme.css'
 <body>
 <div class="qms-wrap">
     <header class="qms-top">
-        <a class="qms-brand" href="<?php echo $e($rootUrl); ?>">
-            <img src="<?php echo $e($rootUrl . 'view/img/brand/logo-navbar.png'); ?>" alt="<?php echo $e($appName); ?>" />
-            <span><?php echo $e($appName); ?></span>
+        <a class="qms-brand" href="<?php echo htmlspecialchars($rootUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">
+            <img src="<?php echo htmlspecialchars($rootUrl . 'view/img/brand/logo-navbar.png', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" alt="<?php echo htmlspecialchars($appName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
+            <span><?php echo htmlspecialchars($appName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></span>
         </a>
         <div style="display:flex;gap:10px;align-items:center;">
-            <a class="qms-btn qms-btn--secondary qms-btn--inline" href="<?php echo $e($rootUrl); ?>">← Back to Catalog</a>
+            <a class="qms-btn qms-btn--secondary qms-btn--inline" href="<?php echo htmlspecialchars($rootUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">← Back to Catalog</a>
             <?php if (!$isLoggedIn): ?>
-                <a class="qms-btn qms-btn--primary qms-btn--inline" href="<?php echo $e($rootUrl . 'user'); ?>">Sign In</a>
+                <a class="qms-btn qms-btn--primary qms-btn--inline" href="<?php echo htmlspecialchars($rootUrl . 'user', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Sign In</a>
             <?php endif; ?>
         </div>
     </header>
 
     <section class="qms-hero">
-        <h1>Simple Passes for Unlimited <?php echo $e($appName); ?></h1>
+        <h1>Simple Passes for Unlimited <?php echo htmlspecialchars($appName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></h1>
         <p>Pay fast with MTN MoMo, Airtel Money, or Card. Watch all FREE titles anytime with no account, or unlock every PREMIUM Agasobanuye release, offline downloads, and multi-device streaming.</p>
         <div class="qms-pay-pills">
             <span class="qms-pay-pill qms-pay-pill--mtn">MTN MoMo Rwanda</span>
@@ -241,21 +240,21 @@ $cssVer = (string) (@filemtime(dirname(__DIR__, 2) . '/view/css/brand-theme.css'
     </section>
 
     <?php if ($flashMsg !== ''): ?>
-        <div class="qms-flash qms-flash--<?php echo $e($flashType ?: 'info'); ?>" role="status">
-            <?php echo $e($flashMsg); ?>
+        <div class="qms-flash qms-flash--<?php echo htmlspecialchars($flashType ?: 'info', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" role="status">
+            <?php echo htmlspecialchars($flashMsg, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
         </div>
     <?php endif; ?>
 
     <div class="qms-status <?php echo $isActiveSubscriber ? 'qms-status--active' : ''; ?>">
         <div>
             <?php if ($isActiveSubscriber): ?>
-                <strong>Active <?php echo $e($activePlan ? $activePlan['name'] : ($isAdmin ? 'Admin' : 'Subscriber')); ?> Pass<?php echo $userName !== '' ? ' — ' . $e($userName) : ''; ?></strong>
+                <strong>Active <?php echo htmlspecialchars($activePlan ? $activePlan['name'] : ($isAdmin ? 'Admin' : 'Subscriber'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?> Pass<?php echo $userName !== '' ? ' — ' . htmlspecialchars($userName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') : ''; ?></strong>
                 <div style="color:#9CA3AF;font-size:0.9rem;margin-top:4px;">
                     Device limit: <strong><?php echo $isAdmin ? 'Unlimited' : ($maxDevices . ' simultaneous ' . ($maxDevices === 1 ? 'device' : 'devices')); ?></strong>
-                    <?php if ($expiresAt !== ''): ?> • Expires: <strong><?php echo $e($expiresAt); ?></strong><?php endif; ?>
+                    <?php if ($expiresAt !== ''): ?> • Expires: <strong><?php echo htmlspecialchars($expiresAt, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></strong><?php endif; ?>
                 </div>
             <?php elseif ($isLoggedIn): ?>
-                <strong>Signed in as <?php echo $e($userName); ?> (Account #<?php echo $userId; ?>)</strong>
+                <strong>Signed in as <?php echo htmlspecialchars($userName, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?> (Account #<?php echo $userId; ?>)</strong>
                 <div style="color:#9CA3AF;font-size:0.9rem;margin-top:4px;">
                     Pick a Daily, Weekly, or Monthly pass below to unlock all PREMIUM movies and offline downloads.
                 </div>
@@ -267,11 +266,11 @@ $cssVer = (string) (@filemtime(dirname(__DIR__, 2) . '/view/css/brand-theme.css'
             <?php endif; ?>
         </div>
         <?php if ($isActiveSubscriber): ?>
-            <a class="qms-btn qms-btn--primary qms-btn--inline" href="<?php echo $e($rootUrl); ?>">Start Watching</a>
+            <a class="qms-btn qms-btn--primary qms-btn--inline" href="<?php echo htmlspecialchars($rootUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Start Watching</a>
         <?php elseif (!$isLoggedIn): ?>
             <div style="display:flex;gap:10px;flex-wrap:wrap;">
-                <a class="qms-btn qms-btn--primary qms-btn--inline" href="<?php echo $e($rootUrl . 'plugin/CustomPlatform/signup.php?redirectUri=' . rawurlencode('/plugin/CustomPlatform/subscribe.php')); ?>">Create Account</a>
-                <a class="qms-btn qms-btn--secondary qms-btn--inline" href="<?php echo $e($rootUrl . 'user?redirectUri=' . rawurlencode('/plugin/CustomPlatform/subscribe.php')); ?>">Sign In</a>
+                <a class="qms-btn qms-btn--primary qms-btn--inline" href="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/signup.php?redirectUri=' . rawurlencode('/plugin/CustomPlatform/subscribe.php'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Create Account</a>
+                <a class="qms-btn qms-btn--secondary qms-btn--inline" href="<?php echo htmlspecialchars($rootUrl . 'user?redirectUri=' . rawurlencode('/plugin/CustomPlatform/subscribe.php'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Sign In</a>
             </div>
         <?php endif; ?>
     </div>
@@ -285,26 +284,26 @@ $cssVer = (string) (@filemtime(dirname(__DIR__, 2) . '/view/css/brand-theme.css'
             ?>
             <article class="qms-card <?php echo $isMonthly ? 'qms-card--featured' : ''; ?>">
                 <?php if ($plan['badge'] !== ''): ?>
-                    <span class="qms-badge <?php echo $isMonthly ? 'qms-badge--best' : ''; ?>"><?php echo $e($plan['badge']); ?></span>
+                    <span class="qms-badge <?php echo $isMonthly ? 'qms-badge--best' : ''; ?>"><?php echo htmlspecialchars($plan['badge'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></span>
                 <?php endif; ?>
-                <h2 style="margin:0;font-size:1.28rem;"><?php echo $e($plan['name']); ?></h2>
-                <div class="qms-price"><?php echo $e(CustomPlatformPlans::formatAmount((int) $plan['price'], (string) $plan['currency'])); ?></div>
-                <div class="qms-submeta"><?php echo $e($durLabel . ' • ' . $devLabel); ?></div>
+                <h2 style="margin:0;font-size:1.28rem;"><?php echo htmlspecialchars($plan['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></h2>
+                <div class="qms-price"><?php echo htmlspecialchars(CustomPlatformPlans::formatAmount((int) $plan['price'], (string) $plan['currency']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></div>
+                <div class="qms-submeta"><?php echo htmlspecialchars($durLabel . ' • ' . $devLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></div>
                 <ul class="qms-list">
                     <li>✓ Unlimited PREMIUM Agasobanuye &amp; HD movies</li>
-                    <li>✓ Watch on <?php echo $e($devLabel); ?></li>
+                    <li>✓ Watch on <?php echo htmlspecialchars($devLabel, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></li>
                     <li>✓ In-app encrypted offline downloads</li>
                     <li>✓ Pay via MTN MoMo, Airtel Money, or Card</li>
                 </ul>
                 <?php if (!$isLoggedIn): ?>
-                    <a class="qms-btn qms-btn--primary" href="<?php echo $e($rootUrl . 'user'); ?>">Sign In to Choose <?php echo $e($plan['name']); ?></a>
+                    <a class="qms-btn qms-btn--primary" href="<?php echo htmlspecialchars($rootUrl . 'user', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Sign In to Choose <?php echo htmlspecialchars($plan['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></a>
                 <?php elseif ($gatewayReady): ?>
-                    <form method="post" action="<?php echo $e($rootUrl . 'plugin/CustomPlatform/subscribe.php'); ?>" style="margin:0;">
-                        <input type="hidden" name="globalToken" value="<?php echo $e($csrfToken); ?>" />
+                    <form method="post" action="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/subscribe.php', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" style="margin:0;">
+                        <input type="hidden" name="globalToken" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
                         <input type="hidden" name="sub_action" value="start_checkout" />
-                        <input type="hidden" name="plan_code" value="<?php echo $e($plan['code']); ?>" />
+                        <input type="hidden" name="plan_code" value="<?php echo htmlspecialchars($plan['code'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
                         <button type="submit" class="qms-btn qms-btn--primary">
-                            Pay <?php echo $e(CustomPlatformPlans::formatAmount((int) $plan['price'], (string) $plan['currency'])); ?> (MoMo / Airtel / Card)
+                            Pay <?php echo htmlspecialchars(CustomPlatformPlans::formatAmount((int) $plan['price'], (string) $plan['currency']), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?> (MoMo / Airtel / Card)
                         </button>
                     </form>
                 <?php else: ?>
@@ -326,18 +325,18 @@ $cssVer = (string) (@filemtime(dirname(__DIR__, 2) . '/view/css/brand-theme.css'
                 <?php foreach ($activeDevices as $dev): ?>
                     <div class="qms-device-row">
                         <div>
-                            <strong><?php echo $e($dev['device_label']); ?></strong>
+                            <strong><?php echo htmlspecialchars($dev['device_label'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></strong>
                             <?php if ($dev['device_id'] === $currentDeviceId): ?>
                                 <span style="margin-left:8px;font-size:0.74rem;padding:2px 8px;border-radius:999px;background:rgba(84,210,242,0.18);color:#54D2F2;font-weight:700;">This device</span>
                             <?php endif; ?>
                             <div style="color:#9CA3AF;font-size:0.82rem;margin-top:2px;">
-                                Last active: <?php echo $e($dev['last_seen']); ?>
+                                Last active: <?php echo htmlspecialchars($dev['last_seen'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>
                             </div>
                         </div>
-                        <form method="post" action="<?php echo $e($rootUrl . 'plugin/CustomPlatform/subscribe.php#devices'); ?>" style="margin:0;">
-                            <input type="hidden" name="globalToken" value="<?php echo $e($csrfToken); ?>" />
+                        <form method="post" action="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/subscribe.php#devices', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" style="margin:0;">
+                            <input type="hidden" name="globalToken" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
                             <input type="hidden" name="sub_action" value="disconnect_device" />
-                            <input type="hidden" name="device_id" value="<?php echo $e($dev['device_id']); ?>" />
+                            <input type="hidden" name="device_id" value="<?php echo htmlspecialchars($dev['device_id'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>" />
                             <button type="submit" class="qms-btn qms-btn--danger">Disconnect</button>
                         </form>
                     </div>
@@ -355,18 +354,18 @@ $cssVer = (string) (@filemtime(dirname(__DIR__, 2) . '/view/css/brand-theme.css'
                 (<strong>Daily 500 RWF</strong>, <strong>Weekly 3,000 RWF</strong>, or <strong>Monthly 10,000 RWF</strong>) via our Contact page for instant admin activation.
             </p>
             <div style="margin-top:14px;">
-                <a class="qms-btn qms-btn--secondary qms-btn--inline" href="<?php echo $e($rootUrl . 'contact'); ?>">Contact Support for Manual MoMo Activation</a>
+                <a class="qms-btn qms-btn--secondary qms-btn--inline" href="<?php echo htmlspecialchars($rootUrl . 'contact', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Contact Support for Manual MoMo Activation</a>
             </div>
         </section>
     <?php endif; ?>
 
     <footer class="qms-foot">
-        <a href="<?php echo $e($rootUrl . 'plugin/CustomPlatform/pages/about.php'); ?>">About</a>
-        <a href="<?php echo $e($rootUrl . 'plugin/CustomPlatform/pages/terms.php'); ?>">Terms of Service</a>
-        <a href="<?php echo $e($rootUrl . 'plugin/CustomPlatform/pages/privacy.php'); ?>">Privacy Policy</a>
-        <a href="<?php echo $e($rootUrl . 'plugin/CustomPlatform/pages/refunds.php'); ?>">Refund Policy</a>
-        <a href="<?php echo $e($rootUrl . 'plugin/CustomPlatform/pages/dmca.php'); ?>">Copyright / DMCA</a>
-        <a href="<?php echo $e($rootUrl . 'contact'); ?>">Contact</a>
+        <a href="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/pages/about.php', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">About</a>
+        <a href="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/pages/terms.php', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Terms of Service</a>
+        <a href="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/pages/privacy.php', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Privacy Policy</a>
+        <a href="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/pages/refunds.php', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Refund Policy</a>
+        <a href="<?php echo htmlspecialchars($rootUrl . 'plugin/CustomPlatform/pages/dmca.php', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Copyright / DMCA</a>
+        <a href="<?php echo htmlspecialchars($rootUrl . 'contact', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>">Contact</a>
     </footer>
 </div>
 </body>

@@ -30,7 +30,7 @@ if (empty($advancedCustom)) {
         ?>
         <ul class="list-inline">
             <li>
-                Powered by AVideo ® Platform v<?php echo $config->getVersion(); ?>
+                &copy; <?php echo date('Y'); ?> Queue Movies. All rights reserved.
             </li>
         </ul>
         <?php
