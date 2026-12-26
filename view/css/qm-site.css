@@ -1055,3 +1055,101 @@ body .pleaseWaitDialog h2 {
 @keyframes qm-spin {
     to { transform: rotate(360deg); }
 }
+
+/* ==========================================================
+   ROUND 2: REMOVE ALL LOADING ANIMATIONS + HIDE ACCOUNT TYPE
+   ========================================================== */
+
+/* No entrance animations anywhere (AVideo animate.css flip/fade-ins) */
+body .animate__animated,
+body [class*="animate__"] {
+    animation: none !important;
+    -webkit-animation: none !important;
+    animation-delay: 0s !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    transform: none !important;
+}
+
+/* One loader for every AVideo loader style (the plugin can pick random ones):
+   hide whatever it drew and show a single small red spinner */
+body .pleaseWaitDialog > :not(h2):not(.progress):not(style):not(script) {
+    display: none !important;
+}
+
+body .pleaseWaitDialog::after {
+    content: "";
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 48px;
+    height: 48px;
+    margin: -24px 0 0 -24px;
+    border: 3px solid rgba(255, 255, 255, 0.12);
+    border-top-color: var(--brand-primary);
+    border-radius: 50%;
+    animation: qm-spin 0.8s linear infinite;
+    z-index: 1100;
+}
+
+body .pleaseWaitDialog h2 {
+    position: fixed;
+    top: calc(50% + 44px);
+    left: 0;
+    right: 0;
+    text-align: center;
+    z-index: 1100;
+}
+
+/* Sign-up: no Regular / Company account-type tabs. Everyone is a normal user. */
+body #signupNavTabs,
+body .panel:has(#updateUserForm) > .panel-heading {
+    display: none !important;
+}
+
+body #updateUserForm .companyField,
+body #updateUserForm [name="isAdmin"],
+body #updateUserForm [name="is_admin"],
+body #updateUserForm select[name*="admin" i],
+body #updateUserForm select[name*="type" i],
+body #updateUserForm select[name*="status" i] {
+    display: none !important;
+}
+
+/* Captcha row: always visible, image + reload + code on one tidy line */
+body #updateUserForm .captcha,
+body #updateUserForm .captcha .captchaDiv {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    width: 100%;
+}
+
+body #updateUserForm .captcha .captchaDiv {
+    display: table !important;
+}
+
+body #updateUserForm .captcha .captchaDiv .input-group-addon {
+    display: table-cell !important;
+    background: var(--brand-surface-hover);
+    vertical-align: middle;
+}
+
+body #updateUserForm .captcha .captchaDiv img {
+    display: block;
+    border-radius: 8px;
+}
+
+body #updateUserForm .captcha .captchaDiv .btn {
+    background: var(--brand-primary);
+    border-color: var(--brand-primary);
+    color: #fff;
+    border-radius: 8px;
+}
+
+body #updateUserForm .captcha .captchaDiv .form-control {
+    height: 60px;
+    font-size: 18px;
+    letter-spacing: .25em;
+    text-align: center;
+}

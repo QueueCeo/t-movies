@@ -131,36 +131,9 @@ $siteRedirectUri = addQueryStringParameter($siteRedirectUri, 'success', _($advan
                         </div>
                     </div>
                     <div class="clearfix"></div>
-                    <?php
-                    if (empty($advancedCustomUser->disableCompanySignUp)) {
-                        $extra_info_fields = Users_extra_info::getAllActive(0, true);
-                        echo '<!-- Show CompanySignUp -->';
-                        echo '<input id="is_company" name="is_company" type="hidden" value="0" >';
-                    } else {
-                        $extra_info_fields = Users_extra_info::getAllActive();
-                        echo '<!-- DO NOT Show CompanySignUp -->';
-                    }
-                    //var_dump($extra_info_fields);
-                    foreach ($extra_info_fields as $value) {
-                        if (Users_extra_info::isCompanyOnlyField($value['status'])) {
-                            $class = 'companyField';
-                            $style = 'display: none;';
-                    ?>
-                            <div class="row form-group <?php echo $class; ?>" style="<?php echo $style; ?>">
-                                <?php echo Users_extra_info::typeToHTML($value, 'col-sm-4 control-label hidden-xs', 'col-sm-8 inputGroupContainer'); ?>
-                            </div>
-                        <?php
-                        } else {
-                        ?>
-                            <div class="row form-group <?php echo getCSSAnimationClassAndStyle(); ?>">
-                                <?php echo Users_extra_info::typeToHTML($value, 'col-sm-4 control-label hidden-xs', 'col-sm-8 inputGroupContainer'); ?>
-                            </div>
-                        <?php
-                        }
-                        ?>
-                        <div class="clearfix"></div>
-                    <?php
-                    }
+                                        <?php
+                    // Account type / extra fields removed: every sign-up is a normal user.
+                    echo '<input id="is_company" name="is_company" type="hidden" value="0" >';
                     ?>
                     <div class="clearfix"></div>
                     <div class="row form-group <?php echo getCSSAnimationClassAndStyle(); ?>">
