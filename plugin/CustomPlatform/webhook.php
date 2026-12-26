@@ -5,6 +5,7 @@ declare(strict_types=1);
  * Payment Webhook Endpoint (/plugin/CustomPlatform/webhook.php).
  *
  * Supports:
+ * - Mulla (`x-webhook-signature` HMAC-SHA512 hex) with mandatory server-to-server order + charge verification.
  * - Flutterwave v4 (`flutterwave-signature` base64 HMAC-SHA256) & v3 (`verif-hash`) with
  *   mandatory server-to-server order + transaction verification.
  * - Custom HMAC-SHA256 (`X-Webhook-Signature` / `X-Signature-256`) & Stripe (`Stripe-Signature`)
@@ -40,7 +41,8 @@ if ($contentLength > MAX_WEBHOOK_BODY_BYTES) {
     cp_webhook_send(['ok' => false, 'error' => 'Payload too large'], 413);
 }
 
-$hasAnySecret = trim((string) (getenv('PAYMENT_WEBHOOK_SECRET') ?: '')) !== ''
+$hasAnySecret = trim((string) (getenv('MULLA_WEBHOOK_SECRET') ?: '')) !== ''
+    || trim((string) (getenv('PAYMENT_WEBHOOK_SECRET') ?: '')) !== ''
     || trim((string) (getenv('FLW_SECRET_HASH') ?: '')) !== '';
 if (!$hasAnySecret) {
     cp_webhook_send(['ok' => false, 'error' => 'Webhook secret not configured'], 503);
