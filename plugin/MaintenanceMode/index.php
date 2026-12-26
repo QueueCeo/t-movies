@@ -12,7 +12,7 @@ if(!empty($obj->redirectHere) && isValidURL($obj->redirectHere)){
 <!DOCTYPE html>
 <html lang="en">
     <head>
-        <title>Coming Soon 1</title>
+        <title>Back soon</title>
         <meta charset="UTF-8">
         <meta name="robots" content="noindex, nofollow">
         <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,6 +30,15 @@ if(!empty($obj->redirectHere) && isValidURL($obj->redirectHere)){
         <!--===============================================================================================-->
         <link rel="stylesheet" type="text/css" href="<?php echo getCDN(); ?>plugin/MaintenanceMode/css/util.css">
         <link rel="stylesheet" type="text/css" href="<?php echo getCDN(); ?>plugin/MaintenanceMode/css/main.css">
+        <link rel="stylesheet" href="<?php echo $global['webSiteRootURL']; ?>view/css/brand-theme.css">
+        <style>
+            body, .bg0 { background: #0B0F17 !important; color: #F5F7FA; font-family: var(--brand-font, "Inter", sans-serif); }
+            .size1 .bg-img1::before, .overlay1::before { background: rgba(11,15,23,.78) !important; }
+            .l1-txt1, .l2-txt1, .s1-txt1, .s2-txt4 { color: #F5F7FA !important; font-family: var(--brand-font, "Inter", sans-serif) !important; }
+            .bor2 { border: 1px solid rgba(255,255,255,.12) !important; border-radius: 14px !important; background: #141A26 !important; }
+            .btn, .flex-c-m.size7, .size7 { background: #E43425 !important; border-radius: 10px !important; border: 0 !important; color: #fff !important; }
+            input, .size8 { background: #141A26 !important; color: #F5F7FA !important; border: 1px solid rgba(255,255,255,.10) !important; border-radius: 10px !important; }
+        </style>
         <!--===============================================================================================-->
     </head>
     <body>
