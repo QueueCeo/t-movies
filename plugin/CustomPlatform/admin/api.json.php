@@ -20,6 +20,7 @@ header('X-Robots-Tag: noindex, nofollow');
 require_once dirname(__DIR__, 3) . '/videos/configuration.php';
 require_once dirname(__DIR__) . '/Objects/VideoMeta.php';
 require_once dirname(__DIR__) . '/CustomPlatform.php';
+require_once dirname(__DIR__) . '/payments/PaymentGatewayFactory.php';
 
 // 1. Mandatory Admin Auth Check BEFORE try/catch
 if (!class_exists('User') || !User::isLogged() || !User::isAdmin()) {
@@ -161,6 +162,15 @@ try {
                 $webhookSecret = getenv('PAYMENT_WEBHOOK_SECRET');
                 $webhookConfigured = is_string($webhookSecret) && trim($webhookSecret) !== '';
                 $videoPassDisabled = is_object($cuObj) ? empty($cuObj->userCanProtectVideosWithPassword) : true;
+                $activePaymentProvider = PaymentGatewayFactory::activeProviderCode();
+                $mullaInspect = new MullaGateway();
+                $mullaKeyMode = $mullaInspect->getKeyMode();
+                $mullaProdSandboxMismatch = $mullaInspect->isProductionSandboxMismatch();
+                $mullaApiSecretConfigured = ($mullaKeyMode !== 'unconfigured');
+                $mullaWebhookSecretConfigured = $mullaInspect->isWebhookSecretConfigured();
+                $mullaBaseUrlHost = $mullaInspect->getBaseUrlHost();
+                $mullaCheckoutMode = $mullaInspect->getCheckoutMode();
+                $mullaFeePreview = MullaGateway::calculateDisplayPricing(1000, 'RWF');
 
                 // Current featured hero ID
                 $heroRes = sqlDAL::readSql(
@@ -197,6 +207,17 @@ try {
                     'avideoSchemaVersion' => $avideoVersion,
                     'videoPasswordDisabled' => $videoPassDisabled,
                     'webhookSecretConfigured' => $webhookConfigured,
+                    'paymentProvider' => $activePaymentProvider,
+                    'mullaApiSecretConfigured' => $mullaApiSecretConfigured,
+                    'mullaKeyMode' => $mullaKeyMode,
+                    'mullaProdSandboxMismatch' => $mullaProdSandboxMismatch,
+                    'mullaWebhookSecretConfigured' => $mullaWebhookSecretConfigured,
+                    'mullaBaseUrlHost' => $mullaBaseUrlHost,
+                    'mullaCheckoutMode' => $mullaCheckoutMode,
+                    'mullaFeeBearer' => $mullaFeePreview['bearer'],
+                    'mullaFeePercentConfigured' => $mullaFeePreview['fee_configured'],
+                    'mullaFeePercent' => $mullaFeePreview['percent_label'],
+                    'mullaFeeRounding' => $mullaFeePreview['rounding'],
                     'riskyPlugins' => $riskyStatus,
                 ];
                 break;
@@ -347,8 +368,52 @@ try {
                     sqlDAL::close($eRes);
                 }
 
+                // Recent payment orders with Plan Amount, Mulla Fee, and Total Charged (read-only, zero secrets/card PII)
+                $orders = [];
+                $oRes = sqlDAL::readSql(
+                    'SELECT o.tx_ref, o.provider_reference, o.users_id, o.plan_code, o.expected_amount, '
+                    . 'o.fee_amount, o.additional_fee, o.net_amount, o.currency, o.provider, o.status, o.created_at, '
+                    . 'u.user AS username, u.name AS display_name '
+                    . 'FROM custom_platform_orders o '
+                    . 'LEFT JOIN users u ON u.id = o.users_id '
+                    . 'ORDER BY o.created_at DESC LIMIT 50',
+                    '',
+                    [],
+                    true
+                );
+                if ($oRes) {
+                    while ($o = sqlDAL::fetchAssoc($oRes)) {
+                        $baseAmt = (int) ($o['expected_amount'] ?? 0);
+                        $cur = strtoupper(trim((string) ($o['currency'] ?? 'RWF'))) ?: 'RWF';
+                        $feeVal = MullaGateway::parseNullableFloat($o['fee_amount'] ?? null);
+                        $addVal = MullaGateway::parseNullableFloat($o['additional_fee'] ?? null);
+                        $netVal = MullaGateway::parseNullableFloat($o['net_amount'] ?? null);
+                        $previewO = MullaGateway::calculateDisplayPricing($baseAmt, $cur);
+                        $recO = MullaGateway::reconcileChargeAmounts($baseAmt, $feeVal, $addVal, $netVal, $previewO, (string) ($o['tx_ref'] ?? ''), $cur, false);
+                        $feeDisplay = $recO['from_gateway']
+                            ? ($recO['merchant_covered'] ? '0 ' . $cur . ' (merchant)' : MullaGateway::formatRwf($recO['fee_amount'] + $recO['additional_fee'], $cur))
+                            : '—';
+                        $totalDisplay = $recO['from_gateway']
+                            ? $recO['total_label']
+                            : MullaGateway::formatRwf((float) $baseAmt, $cur);
+                        $orders[] = [
+                            'ref' => trim((string) (($o['provider_reference'] ?? '') !== '' ? $o['provider_reference'] : ($o['tx_ref'] ?? ''))),
+                            'user' => trim(strip_tags((string) (($o['display_name'] ?? '') !== '' ? $o['display_name'] : (($o['username'] ?? '') !== '' ? '@' . $o['username'] : ('#' . (int) ($o['users_id'] ?? 0)))))),
+                            'plan_code' => strtoupper(trim((string) ($o['plan_code'] ?? ''))),
+                            'plan_amount' => MullaGateway::formatRwf((float) $baseAmt, $cur),
+                            'mulla_fee' => $feeDisplay,
+                            'total_charged' => $totalDisplay,
+                            'provider' => strtoupper(trim((string) ($o['provider'] ?? ''))),
+                            'status' => strtolower(trim((string) ($o['status'] ?? 'pending'))),
+                            'created_at' => (string) ($o['created_at'] ?? ''),
+                        ];
+                    }
+                    sqlDAL::close($oRes);
+                }
+
                 $response['users'] = $users;
                 $response['payments'] = $events;
+                $response['orders'] = $orders;
                 break;
 
             case 'user_history':
@@ -663,17 +728,8 @@ try {
                 sqlDAL::writeSql('DELETE FROM videos WHERE id = ?', 'i', [$videoId]);
 
                 $fn = is_array($vRow) ? CustomPlatformVideoMeta::sanitizeMediaKey((string) ($vRow['filename'] ?? '')) : '';
-                $videosReal = realpath($videosDir);
-                if ($videosReal !== false && $fn !== '' && strlen($fn) >= 3) {
-                    $dirPath = realpath($videosReal . DIRECTORY_SEPARATOR . $fn);
-                    if ($dirPath !== false && str_starts_with($dirPath, $videosReal . DIRECTORY_SEPARATOR) && is_dir($dirPath)) {
-                        foreach (glob($dirPath . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
-                            if (is_file($f)) {
-                                @unlink($f);
-                            }
-                        }
-                        @rmdir($dirPath);
-                    }
+                if ($fn !== '' && strlen($fn) >= 3) {
+                    CustomPlatformVideoMeta::safeDeleteMediaDirectory($videosDir, $fn);
                 }
                 CustomPlatformVideoMeta::clearAVideoFileCache($videosDir);
                 $response['msg'] = 'Title deleted.';

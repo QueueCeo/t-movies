@@ -58,14 +58,23 @@ class CustomPlatformWebhookProcessor
             . "users_id INT(11) NOT NULL, "
             . "plan_code VARCHAR(32) NOT NULL, "
             . "expected_amount INT(11) NOT NULL, "
+            . "fee_amount DECIMAL(12,2) DEFAULT NULL, "
+            . "additional_fee DECIMAL(12,2) DEFAULT NULL, "
+            . "net_amount DECIMAL(12,2) DEFAULT NULL, "
             . "currency VARCHAR(8) NOT NULL DEFAULT 'RWF', "
-            . "provider VARCHAR(32) NOT NULL DEFAULT 'flutterwave', "
+            . "provider VARCHAR(32) NOT NULL DEFAULT 'mulla', "
             . "provider_tx_id VARCHAR(128) DEFAULT NULL, "
+            . "provider_reference VARCHAR(128) DEFAULT NULL, "
+            . "checkout_id VARCHAR(128) DEFAULT NULL, "
+            . "idempotency_key VARCHAR(64) DEFAULT NULL, "
             . "status VARCHAR(20) NOT NULL DEFAULT 'pending', "
+            . "expires_at DATETIME DEFAULT NULL, "
             . "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, "
             . "paid_at DATETIME DEFAULT NULL, "
             . "KEY idx_cp_orders_user (users_id, created_at), "
-            . "KEY idx_cp_orders_status (status)"
+            . "KEY idx_cp_orders_status (status), "
+            . "KEY idx_cp_orders_provider_tx (provider_tx_id), "
+            . "KEY idx_cp_orders_provider_ref (provider_reference)"
             . ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         );
         $mysqli->query(
@@ -98,6 +107,10 @@ class CustomPlatformWebhookProcessor
             ['custom_platform_user_subscriptions', 'status', "ALTER TABLE custom_platform_user_subscriptions ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'active' AFTER users_id"],
             ['custom_platform_user_subscriptions', 'plan_code', "ALTER TABLE custom_platform_user_subscriptions ADD COLUMN plan_code VARCHAR(32) DEFAULT NULL AFTER users_id"],
             ['custom_platform_user_subscriptions', 'max_devices', "ALTER TABLE custom_platform_user_subscriptions ADD COLUMN max_devices INT(11) NOT NULL DEFAULT 1 AFTER plan_code"],
+            ['custom_platform_orders', 'provider_reference', "ALTER TABLE custom_platform_orders ADD COLUMN provider_reference VARCHAR(128) DEFAULT NULL AFTER provider_tx_id"],
+            ['custom_platform_orders', 'checkout_id', "ALTER TABLE custom_platform_orders ADD COLUMN checkout_id VARCHAR(128) DEFAULT NULL AFTER provider_reference"],
+            ['custom_platform_orders', 'idempotency_key', "ALTER TABLE custom_platform_orders ADD COLUMN idempotency_key VARCHAR(64) DEFAULT NULL AFTER checkout_id"],
+            ['custom_platform_orders', 'expires_at', "ALTER TABLE custom_platform_orders ADD COLUMN expires_at DATETIME DEFAULT NULL AFTER status"],
         ] as [$tbl, $col, $ddl]) {
             $chk = $mysqli->prepare('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
             $chk->bind_param('ss', $tbl, $col);
@@ -149,23 +162,53 @@ class CustomPlatformWebhookProcessor
 
         $gw = $gateway ?? PaymentGatewayFactory::create();
         $flwHashConfigured = trim((string) (getenv('FLW_SECRET_HASH') ?: '')) !== '';
+        $mullaWebhookSecretConfigured = trim((string) (getenv('MULLA_WEBHOOK_SECRET') ?: '')) !== '';
         $customSecret = trim((string) (getenv('PAYMENT_WEBHOOK_SECRET') ?: ''));
 
         $isFlwRequest = !empty($serverHeaders['HTTP_FLUTTERWAVE_SIGNATURE']) || !empty($serverHeaders['HTTP_VERIF_HASH']);
+        $xWebhookSig = trim((string) ($serverHeaders['HTTP_X_WEBHOOK_SIGNATURE'] ?? ''));
+        $xWebhookTs = trim((string) ($serverHeaders['HTTP_X_WEBHOOK_TIMESTAMP'] ?? ''));
+        $isLegacyCustomSig = ($xWebhookTs !== '' || str_starts_with(strtolower($xWebhookSig), 'sha256='));
+        $isStripeOrCustom256 = !empty($serverHeaders['HTTP_STRIPE_SIGNATURE']) || !empty($serverHeaders['HTTP_X_SIGNATURE_256']);
 
+        // 1. Mulla webhook path (x-webhook-signature HMAC-SHA512; primary provider when PAYMENT_PROVIDER=mulla)
+        $routeToMulla = !$isFlwRequest && !$isStripeOrCustom256 && !$isLegacyCustomSig && (
+            $gw->getProviderCode() === 'mulla'
+            || ($xWebhookSig !== '' && $mullaWebhookSecretConfigured)
+        );
+
+        if ($routeToMulla) {
+            $mullaGw = ($gw instanceof MullaGateway) ? $gw : new MullaGateway();
+            if (!$mullaGw->isWebhookSecretConfigured()) {
+                return ['http_code' => 503, 'payload' => ['ok' => false, 'error' => 'Mulla webhook secret not configured']];
+            }
+            if (!$mullaGw->isAllowedWebhookIp($clientIp)) {
+                error_log('CustomPlatform webhook rejected: client IP not in MULLA_ALLOWED_IPS');
+                return ['http_code' => 403, 'payload' => ['ok' => false, 'error' => 'Source IP not allowed']];
+            }
+            $mullaSig = $mullaGw->verifyWebhookSignature($rawBody, $serverHeaders);
+            if (!$mullaSig['valid']) {
+                error_log('CustomPlatform webhook rejected: invalid Mulla HMAC-SHA512 signature from ' . $clientIp);
+                return ['http_code' => 401, 'payload' => ['ok' => false, 'error' => 'Invalid Mulla webhook signature']];
+            }
+            return self::handleMullaPayload($rawBody, $mysqli, $mullaGw);
+        }
+
+        // 2. Flutterwave v4/v3 webhook path (optional fallback)
         if ($isFlwRequest) {
+            $flwGw = ($gw instanceof FlutterwaveGateway) ? $gw : PaymentGatewayFactory::create(null, 'flutterwave');
             if (!$flwHashConfigured && $gateway === null) {
                 return ['http_code' => 503, 'payload' => ['ok' => false, 'error' => 'Webhook secret not configured']];
             }
-            $flwSig = $gw->verifyWebhookSignature($rawBody, $serverHeaders);
+            $flwSig = $flwGw->verifyWebhookSignature($rawBody, $serverHeaders);
             if (!$flwSig['valid']) {
                 error_log('CustomPlatform webhook rejected: invalid Flutterwave signature from ' . $clientIp);
                 return ['http_code' => 401, 'payload' => ['ok' => false, 'error' => 'Invalid Flutterwave signature']];
             }
-            return self::handleFlutterwavePayload($rawBody, $flwSig['scheme'], $mysqli, $gw);
+            return self::handleFlutterwavePayload($rawBody, $flwSig['scheme'], $mysqli, $flwGw);
         }
 
-        // Custom HMAC-SHA256 / Stripe webhook path (mandatory 5-minute timestamp window)
+        // 3. Custom HMAC-SHA256 / Stripe webhook path (mandatory 5-minute timestamp window)
         if ($customSecret === '') {
             return ['http_code' => 503, 'payload' => ['ok' => false, 'error' => 'Webhook secret not configured']];
         }
@@ -196,6 +239,84 @@ class CustomPlatformWebhookProcessor
         }
 
         return self::handleGenericSignedEvent($event, $rawBody, $sigCheck['provider'], $mysqli);
+    }
+
+    /**
+     * Handles verified Mulla HMAC-SHA512 webhook events (https://docs.mulla.app).
+     * Performs mandatory server-to-server GET /gateway/v1/charges/{charge_id} verification
+     * before granting any subscription access.
+     *
+     * @return array{http_code:int,payload:array}
+     */
+    private static function handleMullaPayload(
+        string $rawBody,
+        mysqli $mysqli,
+        MullaGateway $gw
+    ): array {
+        $event = json_decode($rawBody, true);
+        if (!is_array($event)) {
+            return ['http_code' => 400, 'payload' => ['ok' => false, 'error' => 'Invalid JSON body']];
+        }
+
+        $eventType = strtolower(trim((string) ($event['event'] ?? $event['type'] ?? '')));
+        $eventId = trim((string) ($event['event_id'] ?? $event['id'] ?? ''));
+        $data = is_array($event['data'] ?? null) ? $event['data'] : [];
+
+        // 1. Test ping — acknowledge cleanly with zero DB mutation
+        if ($eventType === 'webhook.test') {
+            return ['http_code' => 200, 'payload' => ['ok' => true, 'event' => 'webhook.test']];
+        }
+
+        // 2. Non-subscription lifecycle events — acknowledge cleanly
+        if (in_array($eventType, ['invoice.paid', 'payout.success', 'payout.failed'], true)) {
+            return ['http_code' => 200, 'payload' => ['ok' => true, 'acknowledged' => true, 'event' => $eventType]];
+        }
+
+        $meta = is_array($data['metadata'] ?? null) ? $data['metadata'] : [];
+        $orderRef = trim((string) ($meta['order_ref'] ?? ''));
+        $chargeId = trim((string) ($data['charge'] ?? $data['charge_id'] ?? $data['id'] ?? ''));
+        $providerRef = trim((string) ($data['reference'] ?? ''));
+
+        // 3. Failed charge — mark matching pending order as failed without granting access
+        if ($eventType === 'charge.failed') {
+            $order = self::findOrderByAnyRef($mysqli, $orderRef, $chargeId, $providerRef);
+            if ($order !== null && (string) ($order['status'] ?? '') === 'pending') {
+                $upd = $mysqli->prepare("UPDATE custom_platform_orders SET status = 'failed' WHERE tx_ref = ? AND status = 'pending'");
+                $txVal = (string) $order['tx_ref'];
+                $upd->bind_param('s', $txVal);
+                $upd->execute();
+                $upd->close();
+            }
+            return ['http_code' => 200, 'payload' => ['ok' => true, 'action' => 'charge_failed_recorded']];
+        }
+
+        if ($eventType !== 'charge.success') {
+            return ['http_code' => 200, 'payload' => ['ok' => true, 'ignored' => true, 'event' => $eventType]];
+        }
+
+        if ($chargeId === '') {
+            return ['http_code' => 422, 'payload' => ['ok' => false, 'error' => 'Missing Mulla charge identifier']];
+        }
+
+        $order = self::findOrderByAnyRef($mysqli, $orderRef, $chargeId, $providerRef);
+        if ($order === null) {
+            return ['http_code' => 404, 'payload' => ['ok' => false, 'error' => 'Order not found']];
+        }
+
+        $resolvedTxRef = (string) $order['tx_ref'];
+        $idempotencyEventId = $eventId !== ''
+            ? substr('mulla_' . $eventId, 0, 128)
+            : substr('mulla_chg_' . $chargeId, 0, 128);
+
+        return self::verifyAndFulfillOrder(
+            $mysqli,
+            $gw,
+            $resolvedTxRef,
+            $chargeId,
+            'mulla',
+            'charge.success',
+            $idempotencyEventId
+        );
     }
 
     /**
@@ -269,13 +390,21 @@ class CustomPlatformWebhookProcessor
         string $txRef,
         ?string $providerTxId,
         string $providerLabel,
-        string $eventType = 'charge.completed'
+        string $eventType = 'charge.completed',
+        ?string $explicitEventId = null
     ): array {
         self::ensureSchema($mysqli);
 
-        $order = self::findOrderByTxRef($mysqli, $txRef);
+        $order = self::findOrderByAnyRef($mysqli, $txRef, (string) ($providerTxId ?? ''), $txRef);
         if ($order === null) {
             return ['http_code' => 404, 'payload' => ['ok' => false, 'error' => 'Order not found']];
+        }
+
+        $resolvedTxRef = (string) $order['tx_ref'];
+
+        // Short-circuit cleanly if this order was already fulfilled (prevents duplicate calls)
+        if ((string) ($order['status'] ?? '') === 'paid') {
+            return ['http_code' => 200, 'payload' => ['ok' => true, 'duplicate' => true, 'tx_ref' => $resolvedTxRef]];
         }
 
         $plan = CustomPlatformPlans::get((string) $order['plan_code']);
@@ -283,23 +412,74 @@ class CustomPlatformWebhookProcessor
             return ['http_code' => 422, 'payload' => ['ok' => false, 'error' => 'Invalid plan on order']];
         }
 
-        $verified = $gw->verifyTransaction($txRef, $providerTxId);
-        if (!$verified['ok'] || !$verified['verified']) {
+        $effectiveTxId = trim((string) ($providerTxId ?? ''));
+        if ($effectiveTxId === '' && !empty($order['provider_tx_id'])) {
+            $effectiveTxId = trim((string) $order['provider_tx_id']);
+        }
+
+        $verified = $gw->verifyTransaction($resolvedTxRef, $effectiveTxId !== '' ? $effectiveTxId : null);
+        if (!$verified['ok']) {
+            if (!empty($verified['transient'])) {
+                return ['http_code' => 503, 'payload' => ['ok' => false, 'transient' => true, 'error' => 'Upstream verification temporarily unavailable']];
+            }
             return ['http_code' => 422, 'payload' => ['ok' => false, 'error' => 'Transaction not verified as successful']];
+        }
+
+        // Persist real gateway fee breakdown whenever returned (pending or terminal)
+        $vFee = isset($verified['fee_amount']) && is_numeric($verified['fee_amount']) ? (float) $verified['fee_amount'] : null;
+        $vAddFee = isset($verified['additional_fee']) && is_numeric($verified['additional_fee']) ? (float) $verified['additional_fee'] : null;
+        $vNet = isset($verified['net_amount']) && is_numeric($verified['net_amount']) ? (float) $verified['net_amount'] : null;
+        if ($vFee !== null || $vAddFee !== null || $vNet !== null) {
+            try {
+                $feeUpd = $mysqli->prepare(
+                    'UPDATE custom_platform_orders SET fee_amount = COALESCE(?, fee_amount), additional_fee = COALESCE(?, additional_fee), net_amount = COALESCE(?, net_amount) WHERE tx_ref = ?'
+                );
+                $feeUpd->bind_param('ddds', $vFee, $vAddFee, $vNet, $resolvedTxRef);
+                $feeUpd->execute();
+                $feeUpd->close();
+            } catch (Throwable $_) {
+                // Non-fatal if older schema lacks fee columns
+            }
+        }
+
+        $vStatus = strtoupper(trim((string) ($verified['status'] ?? '')));
+        if (!$verified['verified']) {
+            if ($vStatus === 'PENDING' || $vStatus === 'PROCESSING') {
+                return ['http_code' => 202, 'payload' => ['ok' => true, 'pending' => true, 'status' => 'pending']];
+            }
+            if (in_array($vStatus, ['FAILED', 'EXPIRED', 'CANCELLED', 'CANCELED'], true)) {
+                $fUpd = $mysqli->prepare("UPDATE custom_platform_orders SET status = 'failed' WHERE tx_ref = ? AND status = 'pending'");
+                $fUpd->bind_param('s', $resolvedTxRef);
+                $fUpd->execute();
+                $fUpd->close();
+            }
+            return ['http_code' => 422, 'payload' => ['ok' => false, 'status' => strtolower($vStatus ?: 'failed'), 'error' => 'Transaction not verified as successful']];
         }
 
         $expectedCurrency = strtoupper((string) $order['currency']);
         $expectedAmount = (int) $order['expected_amount'];
         $verifiedCurrency = strtoupper((string) $verified['currency']);
         $verifiedAmount = (float) $verified['amount'];
-        $verifiedRef = trim((string) $verified['tx_ref']);
+        $verifiedRef = trim((string) ($verified['tx_ref'] ?? ''));
+        $verifiedProviderRef = trim((string) ($verified['reference'] ?? ''));
+        $verifiedTxId = trim((string) ($verified['transaction_id'] ?? ''));
 
-        if ($verifiedRef !== $txRef || $verifiedCurrency !== $expectedCurrency || $verifiedAmount < (float) $expectedAmount) {
-            error_log('CustomPlatform payment mismatch rejected for order ' . $txRef);
+        $storedProviderTxId = trim((string) ($order['provider_tx_id'] ?? ''));
+        $storedProviderRef = trim((string) ($order['provider_reference'] ?? ''));
+
+        $refMatches = ($verifiedRef !== '' && $verifiedRef === $resolvedTxRef)
+            || ($storedProviderRef !== '' && $verifiedProviderRef !== '' && $verifiedProviderRef === $storedProviderRef);
+        $chargeIdMatches = ($storedProviderTxId === '' || $verifiedTxId === '' || $verifiedTxId === $storedProviderTxId);
+
+        if (!$refMatches || !$chargeIdMatches || $verifiedCurrency !== $expectedCurrency || $verifiedAmount < (float) $expectedAmount) {
+            error_log('CustomPlatform payment mismatch rejected for order ' . $resolvedTxRef);
             return ['http_code' => 422, 'payload' => ['ok' => false, 'error' => 'Payment amount, currency, or reference mismatch']];
         }
 
-        $eventId = substr('order_' . $txRef, 0, 128);
+        $eventId = $explicitEventId !== null && trim($explicitEventId) !== ''
+            ? substr(trim($explicitEventId), 0, 128)
+            : substr('order_' . $resolvedTxRef, 0, 128);
+
         return self::applyAtomicGrant(
             $mysqli,
             (int) $order['users_id'],
@@ -309,8 +489,8 @@ class CustomPlatformWebhookProcessor
             (string) $plan['code'],
             (int) $plan['duration_days'],
             (int) $plan['max_devices'],
-            $txRef,
-            (string) ($verified['transaction_id'] ?? '')
+            $resolvedTxRef,
+            $verifiedTxId
         );
     }
 
@@ -485,6 +665,21 @@ class CustomPlatformWebhookProcessor
         }
 
         try {
+            // Exactly-once order lock: prevents double-extension when BOTH webhook and return URL/polling run
+            if ($txRef !== null && $txRef !== '') {
+                $ordLock = $mysqli->prepare('SELECT status FROM custom_platform_orders WHERE tx_ref = ? LIMIT 1 FOR UPDATE');
+                $ordLock->bind_param('s', $txRef);
+                $ordLock->execute();
+                $lockedStatus = null;
+                $ordLock->bind_result($lockedStatus);
+                $ordFound = $ordLock->fetch();
+                $ordLock->close();
+                if ($ordFound && (string) $lockedStatus === 'paid') {
+                    $mysqli->commit();
+                    return ['http_code' => 200, 'payload' => ['ok' => true, 'duplicate' => true, 'tx_ref' => $txRef]];
+                }
+            }
+
             $groupId = self::ensureActiveSubscribersGroup($mysqli);
 
             $check = $mysqli->prepare('SELECT 1 FROM users_has_users_groups WHERE users_id = ? AND users_groups_id = ? LIMIT 1');
@@ -590,6 +785,21 @@ class CustomPlatformWebhookProcessor
         }
 
         try {
+            // Exactly-once order lock: prevents double-extension when BOTH webhook and return URL/polling run
+            if ($txRef !== null && $txRef !== '') {
+                $ordLock = $mysqli->prepare('SELECT status FROM custom_platform_orders WHERE tx_ref = ? LIMIT 1 FOR UPDATE');
+                $ordLock->bind_param('s', $txRef);
+                $ordLock->execute();
+                $lockedStatus = null;
+                $ordLock->bind_result($lockedStatus);
+                $ordFound = $ordLock->fetch();
+                $ordLock->close();
+                if ($ordFound && (string) $lockedStatus === 'paid') {
+                    $mysqli->commit();
+                    return ['http_code' => 200, 'payload' => ['ok' => true, 'duplicate' => true, 'tx_ref' => $txRef]];
+                }
+            }
+
             $groupId = self::ensureActiveSubscribersGroup($mysqli);
             $del = $mysqli->prepare('DELETE FROM users_has_users_groups WHERE users_id = ? AND users_groups_id = ?');
             $del->bind_param('ii', $userId, $groupId);
@@ -646,7 +856,8 @@ class CustomPlatformWebhookProcessor
     private static function findOrderByTxRef(mysqli $mysqli, string $txRef): ?array
     {
         $st = $mysqli->prepare(
-            'SELECT tx_ref, users_id, plan_code, expected_amount, currency, provider, status FROM custom_platform_orders WHERE tx_ref = ? LIMIT 1'
+            'SELECT tx_ref, users_id, plan_code, expected_amount, currency, provider, provider_tx_id, provider_reference, checkout_id, idempotency_key, status, expires_at '
+            . 'FROM custom_platform_orders WHERE tx_ref = ? LIMIT 1'
         );
         $st->bind_param('s', $txRef);
         $st->execute();
@@ -654,6 +865,49 @@ class CustomPlatformWebhookProcessor
         $row = $res ? $res->fetch_assoc() : null;
         $st->close();
         return is_array($row) ? $row : null;
+    }
+
+    public static function findOrderByAnyRef(
+        mysqli $mysqli,
+        string $txRef,
+        string $providerTxId = '',
+        string $providerReference = ''
+    ): ?array {
+        if ($txRef !== '') {
+            $byTx = self::findOrderByTxRef($mysqli, $txRef);
+            if ($byTx !== null) {
+                return $byTx;
+            }
+        }
+        if ($providerTxId !== '') {
+            $st = $mysqli->prepare(
+                'SELECT tx_ref, users_id, plan_code, expected_amount, currency, provider, provider_tx_id, provider_reference, checkout_id, idempotency_key, status, expires_at '
+                . 'FROM custom_platform_orders WHERE provider_tx_id = ? LIMIT 1'
+            );
+            $st->bind_param('s', $providerTxId);
+            $st->execute();
+            $res = $st->get_result();
+            $row = $res ? $res->fetch_assoc() : null;
+            $st->close();
+            if (is_array($row)) {
+                return $row;
+            }
+        }
+        if ($providerReference !== '') {
+            $st = $mysqli->prepare(
+                'SELECT tx_ref, users_id, plan_code, expected_amount, currency, provider, provider_tx_id, provider_reference, checkout_id, idempotency_key, status, expires_at '
+                . 'FROM custom_platform_orders WHERE provider_reference = ? LIMIT 1'
+            );
+            $st->bind_param('s', $providerReference);
+            $st->execute();
+            $res = $st->get_result();
+            $row = $res ? $res->fetch_assoc() : null;
+            $st->close();
+            if (is_array($row)) {
+                return $row;
+            }
+        }
+        return null;
     }
 
     private static function ensureActiveSubscribersGroup(mysqli $mysqli): int

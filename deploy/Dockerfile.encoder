@@ -14,9 +14,13 @@ WORKDIR /opt/encoder
 COPY scripts/encode_hls.sh /opt/encoder/encode_hls.sh
 COPY scripts/encoder_worker.php /opt/encoder/encoder_worker.php
 RUN sed -i 's/\r$//' /opt/encoder/encode_hls.sh /opt/encoder/encoder_worker.php \
-    && chmod +x /opt/encoder/encode_hls.sh
+    && chmod +x /opt/encoder/encode_hls.sh \
+    && mkdir -p /tmp/encoder \
+    && chown -R 33:33 /opt/encoder /tmp/encoder
+
+USER 33:33
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD php -r '$f = getenv("ENCODER_HEARTBEAT_FILE") ?: "/tmp/encoder_worker.heartbeat"; exit((is_file($f) && (time() - (int) file_get_contents($f)) < 60) ? 0 : 1);'
+    CMD php -r '$f = getenv("ENCODER_HEARTBEAT_FILE") ?: "/tmp/encoder/worker.heartbeat"; exit((is_file($f) && (time() - (int) file_get_contents($f)) < 60) ? 0 : 1);'
 
 CMD ["php", "/opt/encoder/encoder_worker.php"]

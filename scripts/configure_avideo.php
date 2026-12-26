@@ -211,6 +211,17 @@ if ($smtpHost !== '' && $columnExists($mysqli, 'configurations', 'smtpHost')) {
     $smtpStmt->bind_param('iissssi', $smtpEnabled, $smtpAuth, $smtpSecure, $smtpHost, $smtpUser, $smtpPass, $smtpPort);
     $smtpStmt->execute();
     $smtpStmt->close();
+
+    $smtpFromEmail = trim((string) (getenv('SMTP_FROM_EMAIL') ?: ''));
+    if ($smtpFromEmail === '') {
+        $smtpFromEmail = trim((string) (getenv('SMTP_FROM') ?: ''));
+    }
+    if ($smtpFromEmail !== '' && filter_var($smtpFromEmail, FILTER_VALIDATE_EMAIL) !== false && $columnExists($mysqli, 'configurations', 'contactEmail')) {
+        $fromStmt = $mysqli->prepare('UPDATE configurations SET contactEmail = ?, modified = NOW() WHERE id = 1');
+        $fromStmt->bind_param('s', $smtpFromEmail);
+        $fromStmt->execute();
+        $fromStmt->close();
+    }
 }
 
 // 2. CustomizeAdvanced: enable direct movie/thumbnail uploads, disable raw downloads, and harden robots.txt
@@ -359,14 +370,20 @@ $mysqli->query(
         `plan_code` VARCHAR(32) NOT NULL,
         `expected_amount` INT(11) NOT NULL,
         `currency` VARCHAR(8) NOT NULL DEFAULT 'RWF',
-        `provider` VARCHAR(32) NOT NULL DEFAULT 'flutterwave',
+        `provider` VARCHAR(32) NOT NULL DEFAULT 'mulla',
         `provider_tx_id` VARCHAR(128) DEFAULT NULL,
+        `provider_reference` VARCHAR(128) DEFAULT NULL,
+        `checkout_id` VARCHAR(128) DEFAULT NULL,
+        `idempotency_key` VARCHAR(64) DEFAULT NULL,
         `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+        `expires_at` DATETIME DEFAULT NULL,
         `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         `paid_at` DATETIME DEFAULT NULL,
         PRIMARY KEY (`tx_ref`),
         KEY `idx_cp_orders_user` (`users_id`, `created_at`),
-        KEY `idx_cp_orders_status` (`status`)
+        KEY `idx_cp_orders_status` (`status`),
+        KEY `idx_cp_orders_provider_tx` (`provider_tx_id`),
+        KEY `idx_cp_orders_provider_ref` (`provider_reference`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
 );
 $mysqli->query(
@@ -431,6 +448,19 @@ if (!$columnExists($mysqli, 'custom_platform_user_subscriptions', 'max_devices')
 }
 if (!$columnExists($mysqli, 'custom_platform_webhook_events', 'provider')) {
     $mysqli->query("ALTER TABLE `custom_platform_webhook_events` ADD COLUMN `provider` VARCHAR(64) NOT NULL DEFAULT 'webhook' AFTER `event_id`");
+}
+foreach ([
+    ['provider_reference', 'VARCHAR(128) DEFAULT NULL AFTER `provider_tx_id`'],
+    ['checkout_id', 'VARCHAR(128) DEFAULT NULL AFTER `provider_reference`'],
+    ['idempotency_key', 'VARCHAR(64) DEFAULT NULL AFTER `checkout_id`'],
+    ['expires_at', 'DATETIME DEFAULT NULL AFTER `status`'],
+    ['fee_amount', 'DECIMAL(12,2) DEFAULT NULL AFTER `expected_amount`'],
+    ['additional_fee', 'DECIMAL(12,2) DEFAULT NULL AFTER `fee_amount`'],
+    ['net_amount', 'DECIMAL(12,2) DEFAULT NULL AFTER `additional_fee`'],
+] as [$colName, $colDef]) {
+    if (!$columnExists($mysqli, 'custom_platform_orders', $colName)) {
+        $mysqli->query("ALTER TABLE `custom_platform_orders` ADD COLUMN `{$colName}` {$colDef}");
+    }
 }
 
 // 8. Ensure "Active Subscribers" User Group exists

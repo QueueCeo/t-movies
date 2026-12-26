@@ -38,15 +38,24 @@ CREATE TABLE IF NOT EXISTS `custom_platform_orders` (
     `users_id` INT(11) NOT NULL,
     `plan_code` VARCHAR(32) NOT NULL,
     `expected_amount` INT(11) NOT NULL,
+    `fee_amount` DECIMAL(12,2) DEFAULT NULL,
+    `additional_fee` DECIMAL(12,2) DEFAULT NULL,
+    `net_amount` DECIMAL(12,2) DEFAULT NULL,
     `currency` VARCHAR(8) NOT NULL DEFAULT 'RWF',
-    `provider` VARCHAR(32) NOT NULL DEFAULT 'flutterwave',
+    `provider` VARCHAR(32) NOT NULL DEFAULT 'mulla',
     `provider_tx_id` VARCHAR(128) DEFAULT NULL,
+    `provider_reference` VARCHAR(128) DEFAULT NULL,
+    `checkout_id` VARCHAR(128) DEFAULT NULL,
+    `idempotency_key` VARCHAR(64) DEFAULT NULL,
     `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+    `expires_at` DATETIME DEFAULT NULL,
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `paid_at` DATETIME DEFAULT NULL,
     PRIMARY KEY (`tx_ref`),
     KEY `idx_cp_orders_user` (`users_id`, `created_at`),
-    KEY `idx_cp_orders_status` (`status`)
+    KEY `idx_cp_orders_status` (`status`),
+    KEY `idx_cp_orders_provider_tx` (`provider_tx_id`),
+    KEY `idx_cp_orders_provider_ref` (`provider_reference`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `custom_platform_webhook_events` (

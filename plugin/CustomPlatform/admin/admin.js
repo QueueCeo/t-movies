@@ -242,6 +242,7 @@
                 this.videos = vid.videos || [];
                 this.users = usr.users || [];
                 this.payments = usr.payments || [];
+                this.orders = usr.orders || [];
                 this.renderActiveTab();
             } catch (err) {
                 this.showToast(err.message || 'Unable to load admin data');
@@ -733,6 +734,13 @@
             head.appendChild(h);
             card.appendChild(head);
 
+            const mullaNote = el('p');
+            mullaNote.style.margin = '0 0 12px';
+            mullaNote.style.fontSize = '0.84rem';
+            mullaNote.style.color = '#9CA3AF';
+            mullaNote.textContent = 'Note: Mulla does not send refund or chargeback webhooks — use Revoke below to manually cancel access after any MoMo/Airtel refund or dispute.';
+            card.appendChild(mullaNote);
+
             const filterBar = el('div', 'qma-filters');
             const uSearch = el('input', 'qma-input qma-input--grow', {
                 type: 'search',
@@ -747,6 +755,7 @@
                     const data = await this.apiGet('users', { q: this.userQuery });
                     this.users = data.users || [];
                     this.payments = data.payments || [];
+                    this.orders = data.orders || [];
                     this.renderActiveTab();
                 } catch (err) { this.showToast(err.message); }
             };
@@ -822,6 +831,55 @@
             wrap.appendChild(table);
             card.appendChild(wrap);
             this.panel.appendChild(card);
+
+            // Payment Orders & Mulla Fee Breakdown (Read-Only)
+            const ordCard = el('section', 'qma-card');
+            const oHead = el('div', 'qma-card-head');
+            const oH = el('h2', 'qma-card-title');
+            oH.textContent = 'Payment Orders & Mulla Fees (Read-Only)';
+            oHead.appendChild(oH);
+            ordCard.appendChild(oHead);
+
+            const oWrap = el('div', 'qma-table-wrap');
+            const oTable = el('table', 'qma-table');
+            const oThead = el('thead');
+            const oHr = el('tr');
+            ['Order Ref', 'User', 'Plan', 'Plan Amount', 'Mulla Fee', 'Total Charged', 'Status', 'Created At'].forEach((c) => {
+                const th = el('th');
+                th.textContent = c;
+                oHr.appendChild(th);
+            });
+            oThead.appendChild(oHr);
+            oTable.appendChild(oThead);
+            const oBody = el('tbody');
+            const ordersList = this.orders || [];
+            if (!ordersList.length) {
+                const tr = el('tr');
+                const td = el('td', '', { colspan: '8' });
+                td.textContent = 'No payment orders recorded yet.';
+                tr.appendChild(td);
+                oBody.appendChild(tr);
+            } else {
+                ordersList.forEach((ord) => {
+                    const tr = el('tr');
+                    [ord.ref, ord.user, ord.plan_code, ord.plan_amount, ord.mulla_fee, ord.total_charged, ord.status, ord.created_at].forEach((val, idx) => {
+                        const td = el('td');
+                        if (idx === 6) {
+                            const pill = el('span', val === 'paid' ? 'qma-pill qma-pill--live' : (val === 'pending' ? 'qma-pill qma-pill--sample' : 'qma-pill qma-pill--muted'));
+                            pill.textContent = String(val || '').toUpperCase();
+                            td.appendChild(pill);
+                        } else {
+                            td.textContent = String(val || '—');
+                        }
+                        tr.appendChild(td);
+                    });
+                    oBody.appendChild(tr);
+                });
+            }
+            oTable.appendChild(oBody);
+            oWrap.appendChild(oTable);
+            ordCard.appendChild(oWrap);
+            this.panel.appendChild(ordCard);
 
             // Read-Only Verified Payment Events
             const payCard = el('section', 'qma-card');
@@ -1026,7 +1084,25 @@
             };
 
             addRow('AVideo Database Schema Version', true, `v${sec.avideoSchemaVersion || '30.4'} (WWBN/AVideo 29.15.x)`);
-            addRow('PAYMENT_WEBHOOK_SECRET Environment Variable', Boolean(sec.webhookSecretConfigured), sec.webhookSecretConfigured ? 'Configured' : 'Missing');
+            addRow('Active PAYMENT_PROVIDER', true, String(sec.paymentProvider || 'mulla').toUpperCase());
+            const keyMode = String(sec.mullaKeyMode || 'unconfigured');
+            const mullaKeyOk = Boolean(sec.mullaApiSecretConfigured) && !sec.mullaProdSandboxMismatch;
+            const mullaKeyLabel = sec.mullaProdSandboxMismatch
+                ? 'BLOCKED: Sandbox key (sk_test_) in production!'
+                : (sec.mullaApiSecretConfigured
+                    ? `Configured (${keyMode === 'live' ? 'Live' : (keyMode === 'sandbox' ? 'Sandbox' : 'Custom')})`
+                    : 'Missing');
+            addRow('MULLA_API_SECRET', mullaKeyOk, mullaKeyLabel);
+            addRow('MULLA_WEBHOOK_SECRET (HMAC-SHA512)', Boolean(sec.mullaWebhookSecretConfigured), sec.mullaWebhookSecretConfigured ? 'Configured' : 'Missing');
+            addRow('MULLA_BASE_URL Host / Checkout Mode', true, `${sec.mullaBaseUrlHost || 'core.mulla.app'} (${sec.mullaCheckoutMode || 'hosted'})`);
+            const feeOk = Boolean(sec.mullaFeePercentConfigured);
+            const feeLabel = sec.mullaFeeBearer === 'merchant'
+                ? 'Merchant pays (0 RWF customer fee)'
+                : (feeOk
+                    ? `Customer pays ${sec.mullaFeePercent}% (${sec.mullaFeeRounding || 'ceil'})`
+                    : 'WARNING: MULLA_FEE_PERCENT is blank (showing "+ MoMo fee")');
+            addRow('MULLA_FEE Display Configuration', feeOk, feeLabel);
+            addRow('Legacy PAYMENT_WEBHOOK_SECRET', Boolean(sec.webhookSecretConfigured), sec.webhookSecretConfigured ? 'Configured' : 'Missing');
             addRow('CVE-2026-154350: video_password Protection Disabled (User-Group Gating)', Boolean(sec.videoPasswordDisabled), sec.videoPasswordDisabled ? 'Locked / Disabled' : 'Enabled (Review)');
             (sec.riskyPlugins || []).forEach((p) => {
                 addRow(`Attack-Surface Plugin Lockdown: ${p.name}`, Boolean(p.locked), p.status);

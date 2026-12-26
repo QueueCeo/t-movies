@@ -73,14 +73,20 @@ class CustomPlatformVideoMeta
                 `plan_code` VARCHAR(32) NOT NULL,
                 `expected_amount` INT(11) NOT NULL,
                 `currency` VARCHAR(8) NOT NULL DEFAULT 'RWF',
-                `provider` VARCHAR(32) NOT NULL DEFAULT 'flutterwave',
+                `provider` VARCHAR(32) NOT NULL DEFAULT 'mulla',
                 `provider_tx_id` VARCHAR(128) DEFAULT NULL,
+                `provider_reference` VARCHAR(128) DEFAULT NULL,
+                `checkout_id` VARCHAR(128) DEFAULT NULL,
+                `idempotency_key` VARCHAR(64) DEFAULT NULL,
                 `status` VARCHAR(20) NOT NULL DEFAULT 'pending',
+                `expires_at` DATETIME DEFAULT NULL,
                 `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 `paid_at` DATETIME DEFAULT NULL,
                 PRIMARY KEY (`tx_ref`),
                 KEY `idx_cp_orders_user` (`users_id`, `created_at`),
-                KEY `idx_cp_orders_status` (`status`)
+                KEY `idx_cp_orders_status` (`status`),
+                KEY `idx_cp_orders_provider_tx` (`provider_tx_id`),
+                KEY `idx_cp_orders_provider_ref` (`provider_reference`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
         );
 
@@ -144,6 +150,13 @@ class CustomPlatformVideoMeta
         self::ensureColumnExists('custom_platform_user_subscriptions', 'plan_code');
         self::ensureColumnExists('custom_platform_user_subscriptions', 'max_devices');
         self::ensureColumnExists('custom_platform_webhook_events', 'provider');
+        self::ensureColumnExists('custom_platform_orders', 'provider_reference');
+        self::ensureColumnExists('custom_platform_orders', 'checkout_id');
+        self::ensureColumnExists('custom_platform_orders', 'idempotency_key');
+        self::ensureColumnExists('custom_platform_orders', 'expires_at');
+        self::ensureColumnExists('custom_platform_orders', 'fee_amount');
+        self::ensureColumnExists('custom_platform_orders', 'additional_fee');
+        self::ensureColumnExists('custom_platform_orders', 'net_amount');
         self::ensureIndexExists('custom_platform_video_meta', 'idx_cp_meta_takedown_hero_rank');
         self::ensureIndexExists('custom_platform_user_subscriptions', 'idx_cp_sub_status_expires');
         self::ensureIndexExists('videos', 'idx_videos_status_created');
@@ -175,6 +188,20 @@ class CustomPlatformVideoMeta
             sqlDAL::writeSql("ALTER TABLE `custom_platform_user_subscriptions` ADD COLUMN `max_devices` INT(11) NOT NULL DEFAULT 1 AFTER `plan_code`");
         } elseif ($table === 'custom_platform_webhook_events' && $column === 'provider') {
             sqlDAL::writeSql("ALTER TABLE `custom_platform_webhook_events` ADD COLUMN `provider` VARCHAR(64) NOT NULL DEFAULT 'webhook' AFTER `event_id`");
+        } elseif ($table === 'custom_platform_orders' && $column === 'provider_reference') {
+            sqlDAL::writeSql("ALTER TABLE `custom_platform_orders` ADD COLUMN `provider_reference` VARCHAR(128) DEFAULT NULL AFTER `provider_tx_id`");
+        } elseif ($table === 'custom_platform_orders' && $column === 'checkout_id') {
+            sqlDAL::writeSql("ALTER TABLE `custom_platform_orders` ADD COLUMN `checkout_id` VARCHAR(128) DEFAULT NULL AFTER `provider_reference`");
+        } elseif ($table === 'custom_platform_orders' && $column === 'idempotency_key') {
+            sqlDAL::writeSql("ALTER TABLE `custom_platform_orders` ADD COLUMN `idempotency_key` VARCHAR(64) DEFAULT NULL AFTER `checkout_id`");
+        } elseif ($table === 'custom_platform_orders' && $column === 'expires_at') {
+            sqlDAL::writeSql("ALTER TABLE `custom_platform_orders` ADD COLUMN `expires_at` DATETIME DEFAULT NULL AFTER `status`");
+        } elseif ($table === 'custom_platform_orders' && $column === 'fee_amount') {
+            sqlDAL::writeSql("ALTER TABLE `custom_platform_orders` ADD COLUMN `fee_amount` DECIMAL(12,2) DEFAULT NULL AFTER `expected_amount`");
+        } elseif ($table === 'custom_platform_orders' && $column === 'additional_fee') {
+            sqlDAL::writeSql("ALTER TABLE `custom_platform_orders` ADD COLUMN `additional_fee` DECIMAL(12,2) DEFAULT NULL AFTER `fee_amount`");
+        } elseif ($table === 'custom_platform_orders' && $column === 'net_amount') {
+            sqlDAL::writeSql("ALTER TABLE `custom_platform_orders` ADD COLUMN `net_amount` DECIMAL(12,2) DEFAULT NULL AFTER `additional_fee`");
         }
     }
 
@@ -880,12 +907,7 @@ class CustomPlatformVideoMeta
             }
 
             if ($videosRootReal !== false && $filename !== '' && preg_match('/^qm_sample_[a-z0-9_]+$/', $filename)) {
-                $targetDir = $videosRootReal . DIRECTORY_SEPARATOR . $filename;
-                $resolved = realpath($targetDir);
-                if ($resolved !== false && str_starts_with($resolved, $videosRootReal . DIRECTORY_SEPARATOR) && is_dir($resolved)) {
-                    $deletedFiles += self::removeDirectoryContents($resolved);
-                    @rmdir($resolved);
-                }
+                $deletedFiles += self::safeDeleteMediaDirectory($videosRootDir, $filename);
             }
         }
 
@@ -939,27 +961,61 @@ class CustomPlatformVideoMeta
         }
     }
 
-    private static function removeDirectoryContents(string $dir): int
+    /**
+     * Safely deletes a single video media directory and all nested HLS subdirectories
+     * (e.g. 720p/, 480p/) strictly inside $videosRootDir without following symlinks.
+     */
+    public static function safeDeleteMediaDirectory(string $videosRootDir, string $mediaKey): int
     {
-        $removed = 0;
-        $entries = @scandir($dir);
-        if (!is_array($entries)) {
+        $safeKey = self::sanitizeMediaKey($mediaKey);
+        if ($safeKey === '' || strlen($safeKey) < 3) {
             return 0;
         }
-        foreach ($entries as $entry) {
-            if ($entry === '.' || $entry === '..') {
+        $videosReal = realpath($videosRootDir);
+        if ($videosReal === false || !is_dir($videosReal)) {
+            return 0;
+        }
+        $candidate = $videosReal . DIRECTORY_SEPARATOR . $safeKey;
+        if (is_link($candidate)) {
+            // Unlink a top-level symlink itself without recursing into its target
+            // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename
+            return @unlink($candidate) ? 1 : 0;
+        }
+        $dirPath = realpath($candidate);
+        $prefix = rtrim($videosReal, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if ($dirPath === false || !str_starts_with($dirPath, $prefix) || !is_dir($dirPath)) {
+            return 0;
+        }
+
+        $removed = 0;
+        $dirIter = new RecursiveDirectoryIterator($dirPath, FilesystemIterator::SKIP_DOTS);
+        $iter = new RecursiveIteratorIterator($dirIter, RecursiveIteratorIterator::CHILD_FIRST);
+        foreach ($iter as $item) {
+            $path = $item->getPathname();
+            if (is_link($path)) {
+                // Never follow symlinks outside $videosReal; unlink the symlink itself
+                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename
+                if (@unlink($path)) {
+                    $removed++;
+                }
                 continue;
             }
-            $path = $dir . DIRECTORY_SEPARATOR . $entry;
-            if (is_dir($path)) {
-                $removed += self::removeDirectoryContents($path);
-                @rmdir($path);
-            } elseif (is_file($path)) {
-                if (@unlink($path)) {
+            $realItem = realpath($path);
+            if ($realItem === false || !str_starts_with($realItem, $dirPath . DIRECTORY_SEPARATOR)) {
+                continue;
+            }
+            if ($item->isDir()) {
+                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename
+                @rmdir($realItem);
+            } else {
+                // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename
+                if (@unlink($realItem)) {
                     $removed++;
                 }
             }
         }
+        // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename
+        @rmdir($dirPath);
         return $removed;
     }
 }

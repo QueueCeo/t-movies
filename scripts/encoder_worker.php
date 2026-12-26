@@ -21,9 +21,12 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
+// Match avideo-web www-data group permissions (0775 dirs / 0664 files) on shared Linux volumes
+umask(0002);
+
 $args = $argv ?? [];
 $runOnce = in_array('--once', $args, true);
-$heartbeatPath = getenv('ENCODER_HEARTBEAT_FILE') ?: '/tmp/encoder_worker.heartbeat';
+$heartbeatPath = getenv('ENCODER_HEARTBEAT_FILE') ?: '/tmp/encoder/worker.heartbeat';
 $storageDir = rtrim((string) (getenv('VIDEOS_CONTAINER_PATH') ?: '/mnt/storage/videos'), '/\\');
 $deleteSourceEnv = strtolower(trim((string) (getenv('DELETE_SOURCE_AFTER_HLS') ?: 'true')));
 $deleteSourceAfterHls = !in_array($deleteSourceEnv, ['0', 'false', 'no', 'off'], true);

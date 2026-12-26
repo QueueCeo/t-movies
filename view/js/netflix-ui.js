@@ -1117,14 +1117,25 @@
             this._hidePortal(true);
             PreviewVideoGuard.stopAll();
 
-            // Enforce require_login_to_watch / subscriber gate cleanly on Play (browsing stays open)
+            // Enforce account-gated PREMIUM paywall cleanly on Play (FREE titles stay zero-login; browsing stays open)
             if (!this.isStandalone && item.canPlayNow === false) {
-                const targetUrl = this.config.isLoggedIn
-                    ? (sanitizeUrl(this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php') || '/plugin/CustomPlatform/subscribe.php')
-                    : (sanitizeUrl(this.config.loginUrl || '/user') || '/user');
+                const baseSub = sanitizeUrl(this.config.subscribeUrl || '/plugin/CustomPlatform/subscribe.php') || '/plugin/CustomPlatform/subscribe.php';
+                let movieReturn = '/';
+                if (item.watchUrl) {
+                    try {
+                        const parsed = new URL(item.watchUrl, window.location.origin);
+                        if (parsed.origin === window.location.origin && parsed.pathname.startsWith('/')) {
+                            movieReturn = parsed.pathname + parsed.search;
+                        }
+                    } catch (_) {
+                        movieReturn = '/';
+                    }
+                }
+                const sep = baseSub.includes('?') ? '&' : '?';
+                const targetUrl = `${baseSub}${sep}redirectUri=${encodeURIComponent(movieReturn)}`;
                 this.showToast(this.config.isLoggedIn
-                    ? 'Active Subscriber plan required to watch this title'
-                    : 'Sign in to watch on Queue Movies');
+                    ? 'Active Subscriber pass required — choose a plan to unlock'
+                    : 'Sign in or create a free account to unlock PREMIUM movies');
                 setTimeout(() => {
                     window.location.href = targetUrl;
                 }, 420);
