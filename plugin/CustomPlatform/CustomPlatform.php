@@ -257,6 +257,9 @@ class CustomPlatform extends PluginAbstract
             $html .= '<link class="doNotSepareteTag" rel="stylesheet" type="text/css" href="' . $siteCssHref . '" id="customPlatformSiteCSS" />' . "\n";
         }
 
+        // Dark browser bar on phones / installed app
+        $html .= '<meta name="theme-color" content="#0B0F17" />' . "\n";
+
         $isHomePage = $this->isLiveHomePage();
         $isLoggedIn = class_exists('User') && User::isLogged();
         $isAdmin = $isLoggedIn && User::isAdmin();
